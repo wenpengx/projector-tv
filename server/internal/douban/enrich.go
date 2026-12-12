@@ -84,6 +84,7 @@ func scanTodo(row interface{ Scan(...any) error }) (todo, error) {
 func (e *Enricher) Run(ctx context.Context) {
 	e.init()
 	lastRecheck := time.Time{}
+	fails := 0 // 连续出错次数：连着错说明是豆瓣那边整体有问题，别把片子都标成"查过"
 	for ctx.Err() == nil {
 		if time.Since(lastRecheck) > 24*time.Hour {
 			lastRecheck = time.Now()
@@ -116,9 +117,17 @@ WHERE douban_checked_at < now() - interval '15 days' AND score = 0 AND year >= e
 			sleep(ctx, 30*time.Minute)
 			continue
 		} else if err != nil && ctx.Err() == nil {
+			fails++
 			log.Printf("豆瓣补分 %s：%v", t.title, err)
-			// 网络问题也标记为查过，免得卡在同一条上；15 天后会再查
+			if fails >= 3 {
+				log.Printf("豆瓣补分连续出错 %d 次，歇 30 分钟", fails)
+				sleep(ctx, 30*time.Minute)
+				continue
+			}
+			// 偶尔一条出错：标记为查过，免得卡在同一条上；15 天后会再查
 			_, _ = e.Store.SetDouban(ctx, t.id, 0, 0)
+		} else {
+			fails = 0
 		}
 		sleep(ctx, e.Interval)
 	}
@@ -148,12 +157,12 @@ func (e *Enricher) one(ctx context.Context, t todo) error {
 	return err
 }
 
-func call(ctx context.Context, u string, out any) error {
+func call(ctx context.Context, u, referer string, out any) error {
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(cctx, http.MethodGet, u, nil)
 	req.Header.Set("User-Agent", fetch.UABrowser)
-	req.Header.Set("Referer", "https://movie.douban.com/")
+	req.Header.Set("Referer", referer) // 和豆瓣手机网页自己发的一样
 	resp, err := fetch.Client.Do(req)
 	if err != nil {
 		return err
@@ -179,7 +188,7 @@ func subjectScore(ctx context.Context, id int64) (float64, error) {
 	var body struct {
 		Rating *rating `json:"rating"`
 	}
-	if err := call(ctx, fmt.Sprintf("https://m.douban.com/rexxar/api/v2/movie/%d", id), &body); err != nil {
+	if err := call(ctx, fmt.Sprintf("https://m.douban.com/rexxar/api/v2/movie/%d", id), "https://m.douban.com/", &body); err != nil {
 		return 0, err
 	}
 	if body.Rating == nil {
@@ -206,7 +215,7 @@ func search(ctx context.Context, t todo) (int64, float64, error) {
 		Items  []hit  `json:"items"`
 	}
 	u := "https://m.douban.com/rexxar/api/v2/search/movie?count=10&q=" + url.QueryEscape(t.title)
-	if err := call(ctx, u, &body); err != nil {
+	if err := call(ctx, u, "https://m.douban.com/search/", &body); err != nil {
 		return 0, 0, err
 	}
 	if body.Banned != "" {
