@@ -186,7 +186,7 @@ func (c Client) Search(ctx context.Context, wd string, pg int) (*Page, error) {
 
 // Parse 自动识别 JSON / XML 并解析。
 func Parse(body []byte) (*Page, Format, error) {
-	t := bytes.TrimLeft(body, "﻿ \r\n\t")
+	t := bytes.TrimLeft(body, "\ufeff \r\n\t")
 	if len(t) == 0 {
 		return nil, FormatUnknown, errors.New("空响应")
 	}

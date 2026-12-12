@@ -138,7 +138,7 @@ func Probe(ctx context.Context, rawURL string) (time.Duration, error) {
 	}
 	head, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	text := strings.TrimLeft(string(head), "﻿ \r\n\t")
+	text := strings.TrimLeft(string(head), "\ufeff \r\n\t")
 	switch {
 	case strings.HasPrefix(text, "#EXTM3U"):
 	case strings.Contains(ct, "video/") || strings.Contains(ct, "octet-stream") || strings.Contains(ct, "mp2t"):

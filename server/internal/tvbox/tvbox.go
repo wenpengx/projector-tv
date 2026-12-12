@@ -67,7 +67,7 @@ var base64Prefix = regexp.MustCompile(`[A-Za-z0-9]{8}\*\*`)
 
 // Text 把原始返回解码成 JSON 文本。
 func Text(body []byte) (string, error) {
-	data := strings.TrimPrefix(string(body), "﻿")
+	data := strings.TrimPrefix(string(body), "\ufeff")
 	if looksJSON(data) {
 		return data, nil
 	}
