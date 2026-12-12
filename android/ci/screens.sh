@@ -56,14 +56,20 @@ key MENU DPAD_LEFT
 shot nav-search-focused 2
 key DPAD_CENTER
 shot search-open 6
-key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_CENTER
-key DPAD_DOWN DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_CENTER
-key DPAD_UP DPAD_UP DPAD_UP DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_CENTER
-shot search-typed 5
-key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_CENTER
+key DPAD_UP DPAD_UP DPAD_RIGHT DPAD_RIGHT DPAD_CENTER
+key DPAD_DOWN DPAD_RIGHT DPAD_CENTER
+shot search-typed-zpw 5
+key DPAD_RIGHT DPAD_RIGHT
 shot search-results-focus 4
 key DPAD_CENTER
-shot search-detail 6
+shot seasons-detail 6
+key DPAD_DOWN
+shot seasons-row-focused 2
+key DPAD_RIGHT DPAD_CENTER
+shot seasons-second 8
+key DPAD_DOWN
+shot seasons-second-episodes 2
 key BACK BACK
 key DPAD_LEFT
 shot nav-live-focused 2
