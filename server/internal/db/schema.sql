@@ -166,4 +166,13 @@ CREATE INDEX IF NOT EXISTS titles_douban_todo ON titles (updated_at DESC) WHERE 
 CREATE TABLE IF NOT EXISTS title_alias (
   merge_key     text PRIMARY KEY,
   title_id      bigint NOT NULL REFERENCES titles(id) ON DELETE CASCADE
-)
+);
+
+-- 海报墙：有海报的排前面，没海报的（多是直链清单里的）排后面
+CREATE INDEX IF NOT EXISTS titles_wall ON titles (cat, (poster = ''), updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS titles_wall_genre ON titles (cat, genre, (poster = ''), updated_at DESC);
+
+DROP INDEX IF EXISTS titles_cat_updated;
+
+DROP INDEX IF EXISTS titles_cat_genre_updated

@@ -447,9 +447,9 @@ func (s *Server) titles(w http.ResponseWriter, r *http.Request) {
 	var items []Card
 	var err error
 	if genre == "" {
-		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.cat=$1 ORDER BY t.updated_at DESC LIMIT $2 OFFSET $3`, cat, size+1, (page-1)*size)
+		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.cat=$1 ORDER BY (t.poster = ''), t.updated_at DESC LIMIT $2 OFFSET $3`, cat, size+1, (page-1)*size)
 	} else {
-		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.cat=$1 AND t.genre=$2 ORDER BY t.updated_at DESC LIMIT $3 OFFSET $4`, cat, genre, size+1, (page-1)*size)
+		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.cat=$1 AND t.genre=$2 ORDER BY (t.poster = ''), t.updated_at DESC LIMIT $3 OFFSET $4`, cat, genre, size+1, (page-1)*size)
 	}
 	if err != nil {
 		fail(w, err)
