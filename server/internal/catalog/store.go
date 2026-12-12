@@ -57,11 +57,8 @@ func FromVod(sourceID int, v cms.Vod) (Entry, bool) {
 		return Entry{}, false
 	}
 	cat, genre := norm.Category(v.TypeName, v.Name)
-	// 很多站的 vod_score 是随机整数（大量 10/9/8 分），只信豆瓣分；有豆瓣 ID 时才退而用站内分
+	// 很多站的 vod_score 是随机整数（大量 10/9/8 分），只信豆瓣分
 	score := norm.Score(v.DoubanScore)
-	if score == 0 && v.DoubanID > 0 {
-		score = norm.Score(v.Score)
-	}
 	if score >= 10 {
 		score = 0
 	}
