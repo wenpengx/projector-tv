@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -115,7 +116,11 @@ func (im *Importer) RefreshLive(ctx context.Context, rep *Report) error {
 			}
 			m, ok := byKey[k]
 			if !ok {
-				m = &merged{key: k, grp: livelist.GroupFor(c.Name, c.Group), name: strings.TrimSpace(c.Name), logo: c.Logo, seen: map[string]bool{}, order: len(order)}
+				grp, keep := livelist.Classify(c.Name, c.Group)
+				if !keep {
+					continue // 不是电视台（轮播剧、春晚回放、音乐、赛事临时流……）
+				}
+				m = &merged{key: k, grp: grp, name: strings.TrimSpace(c.Name), logo: c.Logo, seen: map[string]bool{}, order: len(order)}
 				byKey[k] = m
 				order = append(order, m)
 			}
@@ -126,7 +131,7 @@ func (im *Importer) RefreshLive(ctx context.Context, rep *Report) error {
 				m.name = strings.TrimSpace(c.Name)
 			}
 			for _, u := range c.URLs {
-				if !m.seen[u] && len(m.urls) < 8 {
+				if !m.seen[u] && len(m.urls) < 12 {
 					m.seen[u] = true
 					m.urls = append(m.urls, u)
 				}
@@ -160,14 +165,14 @@ func (im *Importer) RefreshLive(ctx context.Context, rep *Report) error {
 		lr.Lines = append(lr.Lines, fmt.Sprintf("%s %s %s %s", icon, s.name, s.url, s.note))
 		_, _ = im.Pool.Exec(ctx, `UPDATE subscriptions SET status=$2, note=$3, last_fetched=now() WHERE id=$1`, s.id, s.status, s.note)
 	}
+	probeChannels(ctx, order, func(m *merged) *[]string { return &m.urls })
 	groupRank := func(g string) int {
-		switch g {
-		case "央视":
-			return 0
-		case "卫视":
-			return 1
+		for i, x := range livelist.Groups {
+			if x == g {
+				return i
+			}
 		}
-		return 2
+		return len(livelist.Groups)
 	}
 	tx, err := im.Pool.Begin(ctx)
 	if err != nil {
@@ -179,19 +184,66 @@ func (im *Importer) RefreshLive(ctx context.Context, rep *Report) error {
 			return err
 		}
 		for _, m := range order {
+			if len(m.urls) == 0 {
+				continue // 一个能播的地址都没有
+			}
+			lr.Channels++
 			urls, _ := json.Marshal(m.urls)
-			sortKey := groupRank(m.grp)*1_000_000 + m.order
+			sortKey := groupRank(m.grp)*100_000_000 + livelist.Rank(m.grp, m.key)*10_000 + m.order%10_000
 			if _, err := tx.Exec(ctx, `INSERT INTO live_channels (key, grp, name, logo, urls, sort) VALUES ($1,$2,$3,$4,$5,$6)`,
 				m.key, m.grp, m.name, m.logo, string(urls), sortKey); err != nil {
 				return err
 			}
 		}
 	}
-	lr.Channels = len(order)
 	if rep != nil {
 		rep.Live = lr
 	}
 	return tx.Commit(ctx)
+}
+
+// probeChannels 从服务器把每个频道的地址试一遍：能播的按打开速度排在前面（每台最多留 4 条），
+// 打不开的去掉；IPv6 地址服务器试不了，放在最后留给投影自己试。
+func probeChannels[T any](ctx context.Context, chs []T, urlsOf func(T) *[]string) {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 48)
+	for _, c := range chs {
+		us := urlsOf(c)
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			type ok struct {
+				u string
+				d time.Duration
+			}
+			var good []ok
+			var v6 []string
+			for _, u := range *us {
+				if pu, err := url.Parse(u); err == nil && strings.Contains(pu.Host, "[") {
+					v6 = append(v6, u)
+					continue
+				}
+				if len(good) >= 4 || ctx.Err() != nil {
+					break
+				}
+				pctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+				d, err := fetch.Probe(pctx, u)
+				cancel()
+				if err == nil {
+					good = append(good, ok{u, d})
+				}
+			}
+			sort.SliceStable(good, func(i, j int) bool { return good[i].d < good[j].d })
+			out := make([]string, 0, len(good)+len(v6))
+			for _, g := range good {
+				out = append(out, g.u)
+			}
+			*us = append(out, v6...)
+		}()
+	}
+	wg.Wait()
 }
 
 func isIPv6List(u, name string, chs []livelist.Channel) bool {

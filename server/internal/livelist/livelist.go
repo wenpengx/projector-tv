@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"projectortv/internal/norm"
@@ -174,4 +175,91 @@ func GroupFor(name, orig string) string {
 		return "其他"
 	}
 	return g
+}
+
+// 直播分组：只要电视台，按 央视 / 卫视 / 地方 / 港澳台 / 国际 / 其他 排。
+var Groups = []string{"央视", "卫视", "地方", "港澳台", "国际", "其他"}
+
+var (
+	hkTWWords = []string{"TVB", "翡翠", "明珠", "凤凰", "鳳凰", "香港", "澳门", "澳門", "澳视", "澳視", "台湾", "臺灣", "台视", "台視",
+		"中天", "东森", "東森", "民视", "民視", "华视", "華視", "三立", "纬来", "緯來", "八大", "RTHK", "VIUTV", "有线", "有線",
+		"星空", "澳亚", "澳亞", "港台", "港澳", "寰宇", "年代", "TVBS", "公视", "公視", "无线", "無綫", "无线新闻", "明珠台"}
+	intlWords = []string{"BBC", "CNN", "NHK", "BLOOMBERG", "FOX", "HBO", "CNBC", "DW", "FRANCE", "ARIRANG", "KBS", "SBS", "MBC",
+		"ALJAZEERA", "AL JAZEERA", "EURONEWS", "ABC", "NBC", "CBS", "SKY", "国际", "國際", "INTERNATIONAL", "WORLD"}
+	// 不是电视台的：轮播的剧/电影/春晚回放、音乐、游戏和赛事临时流、景区摄像头……
+	junkWords = []string{"春晚", "DJ", "音乐", "MUSIC", "轮播", "轮回", "电影", "电视剧", "剧场", "动漫", "动画", "短剧", "游戏", "斗鱼",
+		"虎牙", "B站", "哔哩", "熊猫", "直播中国", "咪咕", "咪视界", "赛事", "UNDEFINED", "测试", "解说", "相声", "小品", "戏曲", "电台",
+		"广播", "FM", "收音", "回看", "点播", "MV", "演唱会", "儿童", "少儿动画", "云游", "景区", "监控", "4K测试"}
+	regionWords = []string{"地方", "北京", "天津", "上海", "重庆", "河北", "山西", "辽宁", "吉林", "黑龙江", "江苏", "浙江", "安徽", "福建",
+		"江西", "山东", "河南", "湖北", "湖南", "广东", "海南", "四川", "贵州", "云南", "陕西", "甘肃", "青海", "内蒙", "广西", "西藏",
+		"宁夏", "新疆", "深圳", "广州", "杭州", "南京", "武汉", "成都", "西安", "苏州", "厦门", "青岛", "大连", "宁波", "沈阳", "长沙",
+		"郑州", "济南", "哈尔滨", "长春", "石家庄", "太原", "合肥", "福州", "南昌", "南宁", "昆明", "贵阳", "兰州", "西宁", "银川",
+		"乌鲁木齐", "拉萨", "呼和浩特", "海口", "三亚", "汕头", "佛山", "东莞", "珠海", "温州", "无锡", "常州", "徐州", "烟台", "潍坊",
+		"洛阳", "宜昌", "襄阳", "绵阳", "泉州", "金华", "台州", "绍兴", "嘉兴", "湖州", "扬州", "南通", "盐城", "淮安", "镇江", "泰州",
+		"省", "市", "县", "区", "都市", "新闻综合", "公共", "生活", "经济", "影视", "教育", "科教", "文旅", "农村", "法治"}
+)
+
+func hasAny(s string, words []string) bool {
+	u := strings.ToUpper(s)
+	for _, w := range words {
+		if strings.Contains(u, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// Classify 给频道一个分组；不是电视台的（ok=false）就不要了。
+func Classify(name, orig string) (group string, ok bool) {
+	k := Key(name)
+	o := strings.TrimSpace(orig)
+	switch {
+	case strings.HasPrefix(k, "CCTV") || strings.HasPrefix(k, "CGTN") || strings.Contains(k, "央视"):
+		return "央视", true
+	case strings.Contains(k, "卫视") || strings.Contains(k, "衛視"):
+		return "卫视", true
+	case hasAny(k, junkWords) || hasAny(o, junkWords):
+		return "", false
+	case hasAny(k, hkTWWords) || hasAny(o, hkTWWords):
+		return "港澳台", true
+	case hasAny(k, intlWords) || hasAny(o, intlWords):
+		return "国际", true
+	case hasAny(k, regionWords) || hasAny(o, regionWords):
+		return "地方", true
+	}
+	return "其他", true
+}
+
+// 卫视按大家熟悉的顺序排。
+var satOrder = []string{"湖南", "浙江", "东方", "江苏", "北京", "深圳", "广东", "山东", "安徽", "天津", "湖北", "河南", "四川", "重庆",
+	"东南", "江西", "辽宁", "黑龙江", "吉林", "河北", "山西", "广西", "云南", "贵州", "陕西", "甘肃", "青海", "宁夏", "新疆", "西藏",
+	"内蒙古", "海南", "兵团", "厦门", "三沙", "大湾区", "山东教育", "康巴", "安多", "延边", "农林", "海峡"}
+
+var cctvNum = regexp.MustCompile(`^CCTV(\d{1,2})(\+?)`)
+
+// Rank 是频道在分组里的位置（小的在前）：CCTV 按台号，卫视按常见顺序，其他按名字。
+func Rank(group, key string) int {
+	switch group {
+	case "央视":
+		if m := cctvNum.FindStringSubmatch(key); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			r := n * 10
+			if m[2] != "" {
+				r += 5 // CCTV5+ 排在 CCTV5 后面
+			}
+			return r
+		}
+		if strings.HasPrefix(key, "CGTN") {
+			return 500
+		}
+		return 900
+	case "卫视":
+		for i, s := range satOrder {
+			if strings.HasPrefix(key, s) {
+				return i * 10
+			}
+		}
+		return 900
+	}
+	return 1000
 }

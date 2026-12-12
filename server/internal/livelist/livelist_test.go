@@ -46,3 +46,31 @@ func TestKey(t *testing.T) {
 		t.Error("group")
 	}
 }
+
+func TestClassify(t *testing.T) {
+	cases := []struct {
+		name, orig, want string
+		ok               bool
+	}{
+		{"CCTV-1 综合", "", "央视", true},
+		{"湖南卫视高清", "地方", "卫视", true},
+		{"翡翠台", "", "港澳台", true},
+		{"BBC News", "General", "国际", true},
+		{"河南新闻频道", "☘️河南", "地方", true},
+		{"2008春晚", "历年春晚", "", false},
+		{"慢摇DJ", "DJ音乐", "", false},
+		{"甄嬛传", "电视剧", "", false},
+	}
+	for _, c := range cases {
+		g, ok := Classify(c.name, c.orig)
+		if g != c.want || ok != c.ok {
+			t.Errorf("Classify(%q,%q)=%q,%v 想要 %q,%v", c.name, c.orig, g, ok, c.want, c.ok)
+		}
+	}
+	if !(Rank("央视", "CCTV5") < Rank("央视", "CCTV5+") && Rank("央视", "CCTV5+") < Rank("央视", "CCTV13")) {
+		t.Error("CCTV 顺序不对")
+	}
+	if Rank("卫视", "湖南卫视") >= Rank("卫视", "西藏卫视") {
+		t.Error("卫视顺序不对")
+	}
+}
