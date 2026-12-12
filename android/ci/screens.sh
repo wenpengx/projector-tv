@@ -48,5 +48,24 @@ shot player-panel 3
 key DPAD_UP DPAD_RIGHT
 shot player-panel-lines 3
 key BACK BACK
+adb shell am start -S -n $PKG/com.wenpengx.tv.ui.MainActivity
+sleep 14
+key DPAD_LEFT
+shot top-tab 6
+key DPAD_DOWN DPAD_DOWN
+shot top-grid 4
+key MENU DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT
+shot nav-search-focused 2
+key DPAD_CENTER
+shot search-open 6
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_CENTER
+key DPAD_DOWN DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_CENTER
+key DPAD_UP DPAD_UP DPAD_UP DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_CENTER
+shot search-typed 5
+key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT
+shot search-results-focus 4
+key DPAD_CENTER
+shot search-detail 6
+key BACK BACK
 adb logcat -d -t 400 '*:W' > "$OUT/logcat.txt" || true
 echo done

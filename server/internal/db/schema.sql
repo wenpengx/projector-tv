@@ -175,4 +175,18 @@ CREATE INDEX IF NOT EXISTS titles_wall_genre ON titles (cat, genre, (poster = ''
 
 DROP INDEX IF EXISTS titles_cat_updated;
 
-DROP INDEX IF EXISTS titles_cat_genre_updated
+DROP INDEX IF EXISTS titles_cat_genre_updated;
+
+-- 海报墙按评分排：有分的在前（高到低），没分的在后（有海报的在前，再按更新时间）
+CREATE INDEX IF NOT EXISTS titles_wall2 ON titles (cat, (score = 0), score DESC, (poster = ''), updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS titles_wall2_genre ON titles (cat, genre, (score = 0), score DESC, (poster = ''), updated_at DESC);
+
+-- 「评分」页：只看有分的
+CREATE INDEX IF NOT EXISTS titles_rated ON titles (score DESC, updated_at DESC) WHERE score > 0;
+
+CREATE INDEX IF NOT EXISTS titles_rated_cat ON titles (cat, score DESC, updated_at DESC) WHERE score > 0;
+
+DROP INDEX IF EXISTS titles_wall;
+
+DROP INDEX IF EXISTS titles_wall_genre
