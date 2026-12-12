@@ -1,0 +1,28 @@
+# 由 install.sh 安装到 /etc/systemd/system/projector-tv.service
+[Unit]
+Description=投影影视片库服务器
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=projectortv
+Group=projectortv
+EnvironmentFile=/etc/projector-tv/server.env
+WorkingDirectory=/var/lib/projector-tv
+ExecStart=/opt/projector-tv/tv-server serve
+Restart=always
+RestartSec=3
+# 直接监听 443（自签证书 HTTPS），不需要 root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# 2G 内存机器，给程序设上限，避免影响 PostgreSQL
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/projector-tv
+
+[Install]
+WantedBy=multi-user.target

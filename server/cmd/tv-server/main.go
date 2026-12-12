@@ -1,0 +1,216 @@
+// tv-server：投影影视的片库服务器。
+//
+//	tv-server serve              启动接口 + 后台采集 + 定时任务
+//	tv-server import 文件...     导入资源文件（直链清单 / 写着地址和域名的说明文字）
+//	tv-server refresh            立刻跑一遍每日刷新（订阅找新站、增量采集、直播）
+//	tv-server live               只刷新直播
+//	tv-server report             打印最近一次报告
+//	tv-server stats              片库统计
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"projectortv/internal/catalog"
+	"projectortv/internal/db"
+	"projectortv/internal/douban"
+	"projectortv/internal/httpapi"
+	"projectortv/internal/norm"
+	"projectortv/internal/sources"
+)
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	log.SetFlags(log.LstdFlags)
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats")
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.Open(ctx, env("DATABASE_URL", "postgres://tv@127.0.0.1:5432/tv?sslmode=disable"))
+	if err != nil {
+		log.Fatalf("数据库: %v", err)
+	}
+	defer pool.Close()
+	store := &catalog.Store{Pool: pool}
+	interval, _ := time.ParseDuration(env("CRAWL_INTERVAL", "1s"))
+	crawler := &catalog.Crawler{Pool: pool, Store: store, Interval: interval}
+	im := &sources.Importer{Pool: pool, Store: store, Logf: log.Printf}
+
+	switch os.Args[1] {
+	case "serve":
+		serve(ctx, pool, crawler, im)
+	case "import":
+		if len(os.Args) < 3 {
+			log.Fatal("用法: tv-server import 文件...")
+		}
+		rep, err := im.ImportFiles(ctx, os.Args[2:])
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(rep.Text())
+	case "refresh":
+		fmt.Println(im.Daily(ctx, crawler).Text())
+	case "live":
+		if err := im.RefreshLive(ctx, nil); err != nil {
+			log.Fatal(err)
+		}
+		var n int
+		_ = pool.QueryRow(ctx, `SELECT count(*) FROM live_channels`).Scan(&n)
+		fmt.Printf("直播频道：%d 个\n", n)
+	case "report":
+		var body string
+		if err := pool.QueryRow(ctx, `SELECT body FROM reports ORDER BY id DESC LIMIT 1`).Scan(&body); err != nil {
+			log.Fatal("还没有报告")
+		}
+		var m map[string]string
+		_ = json.Unmarshal([]byte(body), &m)
+		fmt.Println(m["text"])
+	case "stats":
+		stats(ctx, pool)
+	default:
+		log.Fatalf("不认识的命令 %q", os.Args[1])
+	}
+}
+
+func serve(ctx context.Context, pool *pgxpool.Pool, crawler *catalog.Crawler, im *sources.Importer) {
+	maxSites, _ := strconv.Atoi(env("CRAWL_MAX_SITES", "10"))
+	crawler.MaxSites = maxSites
+	go crawler.Run(ctx)
+	go douban.Loop(ctx, pool)
+	go dailyLoop(ctx, im, crawler)
+	go liveLoop(ctx, im)
+
+	dataDir := env("DATA_DIR", "/var/lib/projector-tv")
+	api := &httpapi.Server{
+		Pool: pool, Crawler: crawler, AppKey: os.Getenv("APP_KEY"),
+		ReleaseDir: env("RELEASE_DIR", filepath.Join(dataDir, "releases")),
+		ImgDir:     filepath.Join(dataDir, "img"),
+	}
+	if api.AppKey == "" {
+		log.Fatal("没有配置 APP_KEY")
+	}
+	srv := &http.Server{
+		Addr:              env("LISTEN_ADDR", ":443"),
+		Handler:           api.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+	cert, key := os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE")
+	log.Printf("启动 %s", srv.Addr)
+	var err error
+	if cert != "" && key != "" {
+		err = srv.ListenAndServeTLS(cert, key)
+	} else {
+		err = srv.ListenAndServe()
+	}
+	if err != nil && err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
+}
+
+// dailyLoop 每天北京时间 4 点跑一次每日刷新。
+func dailyLoop(ctx context.Context, im *sources.Importer, cr *catalog.Crawler) {
+	for {
+		now := time.Now().In(norm.Shanghai())
+		next := time.Date(now.Year(), now.Month(), now.Day(), 4, 0, 0, 0, norm.Shanghai())
+		if !next.After(now) {
+			next = next.Add(24 * time.Hour)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(next)):
+		}
+		log.Printf("每日刷新开始")
+		rep := im.Daily(ctx, cr)
+		log.Printf("每日刷新结束:\n%s", rep.Text())
+	}
+}
+
+// liveLoop 每 4 小时刷新直播（地址带过期参数）。
+func liveLoop(ctx context.Context, im *sources.Importer) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(4 * time.Hour):
+		}
+		if err := im.RefreshLive(ctx, nil); err != nil {
+			log.Printf("直播刷新: %v", err)
+		}
+	}
+}
+
+func stats(ctx context.Context, pool *pgxpool.Pool) {
+	rows, err := pool.Query(ctx, `SELECT cat, count(*), count(*) FILTER (WHERE poster<>''), count(*) FILTER (WHERE source_count>1) FROM titles GROUP BY cat ORDER BY count(*) DESC`)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("大类      影片数   有海报   多个源")
+	var total int64
+	for rows.Next() {
+		var c string
+		var n, p, m int64
+		if rows.Scan(&c, &n, &p, &m) == nil {
+			total += n
+			fmt.Printf("%-6s %9d %8d %8d\n", norm.CatName(c), n, p, m)
+		}
+	}
+	rows.Close()
+	fmt.Printf("合计 %d 部\n\n", total)
+	rows, err = pool.Query(ctx, `SELECT s.name, s.status, s.full_done, s.crawl_page, s.page_count, s.total, s.latency_ms,
+  (SELECT count(*) FROM title_sources ts WHERE ts.source_id=s.id) FROM sources s WHERE s.status='ok' ORDER BY s.kind, s.latency_ms`)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("站点                进度              已入库   延迟")
+	for rows.Next() {
+		var name, st string
+		var done bool
+		var pg, pc, tot, lat int
+		var n int64
+		if rows.Scan(&name, &st, &done, &pg, &pc, &tot, &lat, &n) == nil {
+			prog := "完成"
+			if !done {
+				prog = fmt.Sprintf("%d/%d 页", pg, pc)
+			}
+			fmt.Printf("%-18s %-16s %8d %5dms\n", name, prog, n, lat)
+		}
+	}
+	rows.Close()
+	var size string
+	_ = pool.QueryRow(ctx, `SELECT pg_size_pretty(pg_database_size(current_database()))`).Scan(&size)
+	var lc int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM live_channels`).Scan(&lc)
+	fmt.Printf("\n直播频道 %d 个，数据库占用 %s\n", lc, size)
+}

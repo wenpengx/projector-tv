@@ -1,0 +1,15 @@
+# 用户自己的资源文件不进仓库（体积大，且只在本机和服务器上用）
+/*.txt
+/资源/
+# 本地部署密钥、下载的构建产物
+/.deploy/
+*.apk
+*.keystore
+!android/app/release.keystore
+# 构建产物
+server/bin/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+.idea/

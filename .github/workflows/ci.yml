@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: tv_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TV_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/tv_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      # go.sum 在本机生成不了（本机没装 Go），这里补齐后作为产物上传，再提交回仓库
+      - name: Tidy modules
+        run: |
+          go mod tidy
+          git diff --stat -- go.mod go.sum || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gomod
+          path: |
+            server/go.mod
+            server/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build
+        run: |
+          mkdir -p bin/bundle
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o bin/bundle/tv-server ./cmd/tv-server
+          bash -n deploy/*.sh
+          cp deploy/*.sh deploy/projector-tv.service bin/bundle/
+          chmod +x bin/bundle/*.sh bin/bundle/tv-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-server-bundle
+          path: server/bin/bundle/

@@ -1,0 +1,288 @@
+package sources
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"projectortv/internal/catalog"
+	"projectortv/internal/fetch"
+	"projectortv/internal/livelist"
+)
+
+// RefreshLive 重新拉全部直播列表（列表里的地址常带过期参数，要定时刷新），
+// 抽样验证后按频道名合并，整体替换频道表。
+func (im *Importer) RefreshLive(ctx context.Context, rep *Report) error {
+	rows, err := im.Pool.Query(ctx, `SELECT id, url, name FROM subscriptions WHERE kind='live' ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	type sub struct {
+		id        int
+		url, name string
+		channels  []livelist.Channel
+		status    string
+		note      string
+	}
+	var subs []*sub
+	for rows.Next() {
+		s := &sub{}
+		if rows.Scan(&s.id, &s.url, &s.name) == nil {
+			subs = append(subs, s)
+		}
+	}
+	rows.Close()
+
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 6)
+	for _, s := range subs {
+		s := s
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			body, err := fetch.Get(cctx, s.url, fetch.UABox, 16<<20)
+			cancel()
+			if err != nil {
+				s.status, s.note = "dead", "打不开: "+short(err)
+				return
+			}
+			r := livelist.Parse(body)
+			if r.IsStream {
+				r.Channels = []livelist.Channel{{Name: nameOr(s.name, "直播"), URLs: []string{s.url}}}
+			}
+			var chs []livelist.Channel
+			for _, c := range r.Channels {
+				var us []string
+				for _, u := range c.URLs {
+					if livelist.Playable(u) {
+						us = append(us, u)
+					}
+				}
+				if len(us) > 0 {
+					c.URLs = us
+					chs = append(chs, c)
+				}
+			}
+			if len(chs) == 0 {
+				s.status, s.note = "dead", "没有可用频道"
+				return
+			}
+			s.channels = chs
+			if isIPv6List(s.url, s.name, chs) {
+				s.status, s.note = "ipv6", fmt.Sprintf("%d 个频道，IPv6 地址服务器测不了，投影能连 IPv6 才能看", len(chs))
+				return
+			}
+			var sample []string
+			for _, c := range chs {
+				sample = append(sample, c.URLs[0])
+			}
+			sample = pick(sample, 8)
+			ok := 0
+			for _, u := range sample {
+				if _, err := fetch.Probe(ctx, u); err == nil {
+					ok++
+				}
+			}
+			if ok >= 2 || ok*4 >= len(sample) && ok > 0 {
+				s.status, s.note = "ok", fmt.Sprintf("%d 个频道，抽查 %d/%d 能播", len(chs), ok, len(sample))
+			} else {
+				s.status, s.note = "dead", fmt.Sprintf("%d 个频道，抽查 %d/%d 能播", len(chs), ok, len(sample))
+			}
+		}()
+	}
+	wg.Wait()
+
+	type merged struct {
+		key, grp, name, logo string
+		urls                 []string
+		seen                 map[string]bool
+		order                int
+	}
+	byKey := map[string]*merged{}
+	var order []*merged
+	add := func(s *sub) {
+		for _, c := range s.channels {
+			k := livelist.Key(c.Name)
+			if k == "" {
+				continue
+			}
+			m, ok := byKey[k]
+			if !ok {
+				m = &merged{key: k, grp: livelist.GroupFor(c.Name, c.Group), name: strings.TrimSpace(c.Name), logo: c.Logo, seen: map[string]bool{}, order: len(order)}
+				byKey[k] = m
+				order = append(order, m)
+			}
+			if m.logo == "" {
+				m.logo = c.Logo
+			}
+			if len([]rune(c.Name)) < len([]rune(m.name)) && c.Name != "" {
+				m.name = strings.TrimSpace(c.Name)
+			}
+			for _, u := range c.URLs {
+				if !m.seen[u] && len(m.urls) < 8 {
+					m.seen[u] = true
+					m.urls = append(m.urls, u)
+				}
+			}
+		}
+	}
+	lr := &LiveResult{}
+	for _, s := range subs {
+		if s.status == "ok" {
+			add(s)
+		}
+	}
+	for _, s := range subs {
+		if s.status == "ipv6" {
+			add(s)
+		}
+	}
+	for _, s := range subs {
+		switch s.status {
+		case "ok":
+			lr.OK++
+		case "ipv6":
+			lr.IPv6++
+		default:
+			lr.Dead++
+		}
+		icon := statusIcon(s.status)
+		if s.status == "ipv6" {
+			icon = "⚠️"
+		}
+		lr.Lines = append(lr.Lines, fmt.Sprintf("%s %s %s %s", icon, s.name, s.url, s.note))
+		_, _ = im.Pool.Exec(ctx, `UPDATE subscriptions SET status=$2, note=$3, last_fetched=now() WHERE id=$1`, s.id, s.status, s.note)
+	}
+	groupRank := func(g string) int {
+		switch g {
+		case "央视":
+			return 0
+		case "卫视":
+			return 1
+		}
+		return 2
+	}
+	tx, err := im.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if len(order) > 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM live_channels`); err != nil {
+			return err
+		}
+		for _, m := range order {
+			urls, _ := json.Marshal(m.urls)
+			sortKey := groupRank(m.grp)*1_000_000 + m.order
+			if _, err := tx.Exec(ctx, `INSERT INTO live_channels (key, grp, name, logo, urls, sort) VALUES ($1,$2,$3,$4,$5,$6)`,
+				m.key, m.grp, m.name, m.logo, string(urls), sortKey); err != nil {
+				return err
+			}
+		}
+	}
+	lr.Channels = len(order)
+	if rep != nil {
+		rep.Live = lr
+	}
+	return tx.Commit(ctx)
+}
+
+func isIPv6List(u, name string, chs []livelist.Channel) bool {
+	l := strings.ToLower(u + " " + name)
+	if strings.Contains(l, "ipv6") || strings.Contains(l, "/v6") {
+		return true
+	}
+	v6 := 0
+	for _, c := range chs {
+		if pu, err := url.Parse(c.URLs[0]); err == nil && strings.Contains(pu.Host, "[") {
+			v6++
+		}
+	}
+	return v6*2 > len(chs)
+}
+
+// RefreshSubscriptions 重新拉 TVBox 订阅，发现新站点就验证后加入；同时复查失效站点。
+func (im *Importer) RefreshSubscriptions(ctx context.Context, rep *Report) {
+	w := newWork(rep)
+	rows, err := im.Pool.Query(ctx, `SELECT url, name FROM subscriptions WHERE kind='tvbox' ORDER BY id`)
+	if err == nil {
+		var links []linkRef
+		for rows.Next() {
+			var l linkRef
+			if rows.Scan(&l.url, &l.name) == nil {
+				l.origin = "订阅"
+				links = append(links, l)
+			}
+		}
+		rows.Close()
+		im.discover(ctx, w, links)
+	}
+	// 之前失效/需解析的站也放进来重新验证
+	rows, err = im.Pool.Query(ctx, `SELECT url, name, origin FROM sources WHERE kind='cms' AND status IN ('dead','noplay','new')`)
+	if err == nil {
+		for rows.Next() {
+			var u, n, o string
+			if rows.Scan(&u, &n, &o) == nil {
+				w.addCand(u, n, o)
+			}
+		}
+		rows.Close()
+	}
+	im.validateCands(ctx, w, true)
+	im.saveSubscriptions(ctx, w)
+}
+
+// Daily 每日任务：订阅找新站 → 各站增量采集 → 刷新直播 → 写报告。
+func (im *Importer) Daily(ctx context.Context, cr *catalog.Crawler) *Report {
+	rep := newReport("每日刷新")
+	im.RefreshSubscriptions(ctx, rep)
+
+	rows, err := im.Pool.Query(ctx, `SELECT id, name, url, format, page_count, crawl_page FROM sources WHERE kind='cms' AND status='ok' AND enabled AND full_done ORDER BY id`)
+	if err == nil {
+		var list []catalog.Source
+		for rows.Next() {
+			var s catalog.Source
+			if rows.Scan(&s.ID, &s.Name, &s.URL, &s.Format, &s.PageCount, &s.CrawlPage) == nil {
+				list = append(list, s)
+			}
+		}
+		rows.Close()
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 6)
+		for _, s := range list {
+			s := s
+			wg.Add(1)
+			sem <- struct{}{}
+			go func() {
+				defer wg.Done()
+				defer func() { <-sem }()
+				n, err := cr.Incremental(ctx, s, 26)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					rep.Crawl = append(rep.Crawl, fmt.Sprintf("❌ %s：%s（已更新 %d 部）", s.Name, short(err), n))
+					_, _ = im.Pool.Exec(ctx, `UPDATE sources SET fail_count = fail_count + 1,
+status = CASE WHEN fail_count + 1 >= 3 THEN 'dead' ELSE status END, note=$2 WHERE id=$1`, s.ID, "增量采集失败: "+short(err))
+					return
+				}
+				rep.Crawl = append(rep.Crawl, fmt.Sprintf("✅ %s：更新 %d 部", s.Name, n))
+				_, _ = im.Pool.Exec(ctx, `UPDATE sources SET fail_count=0 WHERE id=$1`, s.ID)
+			}()
+		}
+		wg.Wait()
+	}
+	if err := im.RefreshLive(ctx, rep); err != nil {
+		rep.Errors = append(rep.Errors, "直播刷新: "+err.Error())
+	}
+	rep.finish()
+	im.saveReport(ctx, rep)
+	return rep
+}
