@@ -10,20 +10,23 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.wenpengx.tv.App
 import com.wenpengx.tv.R
-import com.wenpengx.tv.databinding.FragmentHomeBinding
+import com.wenpengx.tv.BuildConfig
+import com.wenpengx.tv.databinding.FragmentMineBinding
+import com.wenpengx.tv.update.Updater
+import kotlinx.coroutines.async
 import com.wenpengx.tv.databinding.ItemRowBinding
 import com.wenpengx.tv.net.Card
 import com.wenpengx.tv.net.Row
 import kotlinx.coroutines.launch
 
-/** 首页：上方是焦点影片的大字信息，下方 4 行：继续观看 / 热门 / 最新电影 / 最新剧集。 */
-class HomeFragment : Fragment() {
-    private var _b: FragmentHomeBinding? = null
+/** 「我的」：上方是焦点影片的大字信息，下方两行：继续观看 / 收藏；右上角检查更新。 */
+class MineFragment : Fragment() {
+    private var _b: FragmentMineBinding? = null
     private val b get() = _b!!
     private val rowsAdapter = RowsAdapter()
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        _b = FragmentHomeBinding.inflate(inflater, container, false)
+        _b = FragmentMineBinding.inflate(inflater, container, false)
         return b.root
     }
 
@@ -36,6 +39,8 @@ class HomeFragment : Fragment() {
             itemAlignmentOffsetPercent = 0f
             setHasFixedSize(true)
         }
+        b.update.text = "检查更新 · v${BuildConfig.VERSION_NAME}"
+        b.update.setOnClickListener { activity?.let { Updater.check(it, viewLifecycleOwner.lifecycleScope, quiet = false) } }
     }
 
     override fun onResume() {
@@ -45,23 +50,24 @@ class HomeFragment : Fragment() {
 
     private fun load() {
         viewLifecycleOwner.lifecycleScope.launch {
-            val res = runCatching { App.instance.api.home() }
+            val api = App.instance.api
+            val h = async { runCatching { api.history() } }
+            val f = async { runCatching { api.favorites() } }
+            val hist = h.await()
+            val fav = f.await()
             val view = _b ?: return@launch
-            res.onSuccess { home ->
-                val rows = home.rows.filter { it.items.isNotEmpty() }
-                if (rows.isEmpty()) {
-                    view.status.visibility = View.VISIBLE
-                    view.status.text = "片库正在采集，稍后再来看看"
-                } else {
-                    view.status.visibility = View.GONE
-                }
-                val first = rowsAdapter.rows.isEmpty()
-                rowsAdapter.submit(rows)
-                if (first) rows.firstOrNull()?.items?.firstOrNull()?.let { show(it) }
-            }.onFailure {
+            if (hist.isFailure && fav.isFailure) {
                 view.status.visibility = View.VISIBLE
-                view.status.text = "连不上片库服务器：${it.message}"
+                view.status.text = "连不上片库服务器：${hist.exceptionOrNull()?.message}"
+                return@launch
             }
+            val rows = listOf(
+                Row("history", "继续观看", hist.getOrNull()?.items.orEmpty()),
+                Row("fav", "收藏", fav.getOrNull()?.items.orEmpty()),
+            ).filter { it.items.isNotEmpty() }
+            view.status.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+            view.status.text = "还没有看过的片子。看过的会出现在这里，下次接着看"
+            rowsAdapter.submit(rows)
         }
     }
 

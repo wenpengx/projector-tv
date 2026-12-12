@@ -155,4 +155,15 @@ CREATE TABLE IF NOT EXISTS devices (
 CREATE TABLE IF NOT EXISTS pair_codes (
   code          text PRIMARY KEY,
   expires_at    timestamptz NOT NULL
+);
+
+-- 豆瓣补全：查过的打上时间；没查过的按更新时间先后慢慢查
+ALTER TABLE titles ADD COLUMN IF NOT EXISTS douban_checked_at timestamptz;
+
+CREATE INDEX IF NOT EXISTS titles_douban_todo ON titles (updated_at DESC) WHERE douban_checked_at IS NULL;
+
+-- 按豆瓣 ID 合并掉的重复片：旧的合并键指向保留下来的那条，以后采集到同一部不会再拆开
+CREATE TABLE IF NOT EXISTS title_alias (
+  merge_key     text PRIMARY KEY,
+  title_id      bigint NOT NULL REFERENCES titles(id) ON DELETE CASCADE
 )

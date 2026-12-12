@@ -14,6 +14,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.wenpengx.tv.App
@@ -22,11 +23,13 @@ import com.wenpengx.tv.databinding.ActivityPlayerBinding
 import com.wenpengx.tv.net.Detail
 import com.wenpengx.tv.net.Episode
 import com.wenpengx.tv.net.Skip
+import com.wenpengx.tv.play.LineTester
 import kotlinx.coroutines.launch
 
 /**
  * 播放器。遥控器：确认=暂停/继续，左右=快退快进（按住加速），下=选集/换源/片头片尾，返回=退出。
- * 自动：下一集、跳片头片尾、卡住 15 秒或报错换下一个源、每 10 秒回存进度。
+ * 自动：开播前给各线路测速选最快的；下一集、跳片头片尾；
+ * 报错、卡住 10 秒、或 3 分钟内卡顿 3 次就换下一条线路（按测速排序）；每 10 秒回存进度。
  */
 @OptIn(UnstableApi::class)
 class PlayerActivity : AppCompatActivity() {
@@ -39,6 +42,10 @@ class PlayerActivity : AppCompatActivity() {
     private var ep = 0
     private var skip = Skip()
     private val failed = mutableSetOf<Int>()
+    private var order: List<Int> = emptyList()        // 线路按速度排好的顺序
+    private val speeds = mutableMapOf<Int, Long>()     // 测速结果，-1 表示测速失败
+    private val rebuffers = ArrayDeque<Long>()          // 最近几次卡顿的时间
+    private var wasReady = false
     private var seekTarget = -1L
     private var lastSaved = 0L
 
@@ -60,9 +67,15 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(b.root)
 
         val http = OkHttpDataSource.Factory(App.instance.net.callFactory)
-            .setUserAgent("Mozilla/5.0 (Linux; Android 8.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+            .setUserAgent(LineTester.UA)
+        // 多缓冲一些：网络抖一下也不卡（最多 2 分钟 / 64MB）
+        val load = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 120_000, 1_500, 3_000)
+            .setTargetBufferBytes(64 * 1024 * 1024)
+            .build()
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setLoadControl(load)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
@@ -73,11 +86,40 @@ class PlayerActivity : AppCompatActivity() {
         b.panelList.adapter = list
         tabs.submit(listOf("选集", "换源", "片头片尾"), 0)
 
-        play(intent.getLongExtra("pos", 0))
+        order = d.sources.indices.toList()
+        startWithFastest(intent.getLongExtra("pos", 0))
         handler.post(tick)
     }
 
     private fun eps(s: Int = src): List<Episode> = d.sources.getOrNull(s)?.best()?.e ?: emptyList()
+
+    /** 给有这一集的各条线路测速，从最快的开始播。 */
+    private fun startWithFastest(pos: Long) {
+        val urls = d.sources.indices.mapNotNull { i -> eps(i).getOrNull(ep)?.let { i to it.u } }.toMap()
+        if (urls.size <= 1) {
+            src = urls.keys.firstOrNull() ?: 0
+            play(pos)
+            return
+        }
+        b.loading.visibility = View.VISIBLE
+        b.pTitle.text = d.title
+        b.pSub.text = "正在给 ${urls.size} 条线路测速…"
+        b.topInfo.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val ranked = LineTester.rank(urls)
+            ranked.forEach { speeds[it.index] = if (it.ok) it.bytesPerSec else -1 }
+            val tested = ranked.map { it.index }
+            order = tested + d.sources.indices.filter { it !in tested }
+            src = order.first()
+            play(pos)
+        }
+    }
+
+    /** 下一条可用线路：按测速顺序，跳过失败过的、没有这一集的；测速失败的放最后。 */
+    private fun nextSource(): Int? {
+        val cands = order.filter { it != src && it !in failed && eps(it).size > ep }
+        return cands.firstOrNull { (speeds[it] ?: 0) >= 0 } ?: cands.firstOrNull()
+    }
 
     /** 播放当前源的第 ep 集，从 pos 开始（0 且设了片头时直接跳过片头）。 */
     private fun play(pos: Long) {
@@ -90,6 +132,8 @@ class PlayerActivity : AppCompatActivity() {
         val item = MediaItem.Builder().setUri(e.u)
             .apply { if (e.u.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .build()
+        wasReady = false
+        rebuffers.clear()
         player.setMediaItem(item, start)
         player.prepare()
         player.playWhenReady = true
@@ -98,12 +142,12 @@ class PlayerActivity : AppCompatActivity() {
         val names = eps().map { it.n }
         b.pSub.text = listOfNotNull(
             names.getOrNull(ep)?.takeIf { names.size > 1 },
-            d.sources[src].name,
+            d.sources[src].name + (speeds[src]?.let { LineTester.label(it) }?.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""),
         ).joinToString("  ·  ")
         showInfo()
     }
 
-    private val stall = Runnable { switchSource("卡住了", keepPos = true) }
+    private val stall = Runnable { switchSource("这条线路卡住了", keepPos = true) }
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
@@ -111,11 +155,25 @@ class PlayerActivity : AppCompatActivity() {
             when (state) {
                 Player.STATE_BUFFERING -> {
                     b.loading.visibility = View.VISIBLE
-                    if (player.playWhenReady) handler.postDelayed(stall, 15_000)
+                    if (!player.playWhenReady) return
+                    if (wasReady) {
+                        // 播放中途卡顿：3 分钟内第 3 次就换线路
+                        val now = System.currentTimeMillis()
+                        rebuffers.addLast(now)
+                        while (rebuffers.isNotEmpty() && now - rebuffers.first() > 180_000) rebuffers.removeFirst()
+                        if (rebuffers.size >= 3 && nextSource() != null) {
+                            rebuffers.clear()
+                            handler.post { switchSource("这条线路老是卡", keepPos = true) }
+                            return
+                        }
+                        handler.postDelayed(stall, 10_000)
+                    } else {
+                        handler.postDelayed(stall, 15_000)
+                    }
                 }
                 Player.STATE_READY -> {
                     b.loading.visibility = View.GONE
-                    failed.clear()
+                    wasReady = true
                 }
                 Player.STATE_ENDED -> next()
                 else -> {}
@@ -135,8 +193,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun switchSource(reason: String, keepPos: Boolean) {
         handler.removeCallbacks(stall)
         failed += src
-        val n = d.sources.size
-        val next = (1..n).map { (src + it) % n }.firstOrNull { it !in failed && eps(it).size > ep }
+        val next = nextSource()
         val pos = if (keepPos) player.currentPosition.coerceAtLeast(0L) else 0L
         if (next == null) {
             player.stop()
@@ -250,8 +307,12 @@ class PlayerActivity : AppCompatActivity() {
         tabs.selected = i
         when (i) {
             0 -> list.submit(eps().map { it.n }, ep)
-            1 -> list.submit(d.sources.map { s ->
-                listOfNotNull(s.name, s.best()?.e?.size?.takeIf { it > 1 }?.let { "${it}集" }).joinToString(" · ")
+            1 -> list.submit(d.sources.mapIndexed { i, s ->
+                listOfNotNull(
+                    s.name,
+                    s.best()?.e?.size?.takeIf { it > 1 }?.let { "${it}集" },
+                    speeds[i]?.let { if (it < 0) "测速失败" else LineTester.label(it) }?.takeIf { it.isNotEmpty() },
+                ).joinToString(" · ")
             }, src)
             else -> list.submit(listOf(
                 if (skip.intro > 0) "片头 ${fmtTime(skip.intro * 1000L)}（按此改为当前）" else "把当前设为片头结束",

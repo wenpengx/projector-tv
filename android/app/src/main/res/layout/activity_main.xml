@@ -25,7 +25,7 @@
         android:clipToPadding="false"
         android:orientation="vertical">
 
-        <LinearLayout
+        <com.wenpengx.tv.ui.FocusRow
             android:id="@+id/topBar"
             android:layout_width="match_parent"
             android:layout_height="64dp"
@@ -35,8 +35,8 @@
             android:paddingEnd="@dimen/edge">
 
             <ImageView
-                android:layout_width="26dp"
-                android:layout_height="26dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:layout_marginEnd="8dp"
                 android:importantForAccessibility="no"
                 android:scaleType="fitCenter"
@@ -45,22 +45,32 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="28dp"
+                android:layout_marginEnd="16dp"
                 android:text="@string/app_name"
                 android:textColor="@color/text"
-                android:textSize="19sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
-            <LinearLayout
-                android:id="@+id/tabs"
+            <HorizontalScrollView
+                android:id="@+id/tabsScroll"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:orientation="horizontal" />
+                android:fadingEdgeLength="24dp"
+                android:requiresFadingEdge="horizontal"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/tabs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
 
             <TextView
                 android:id="@+id/navSearch"
                 style="@style/Nav"
+                android:layout_marginStart="8dp"
                 android:text="搜索" />
 
             <TextView
@@ -68,7 +78,7 @@
                 style="@style/Nav"
                 android:layout_marginEnd="0dp"
                 android:text="我的" />
-        </LinearLayout>
+        </com.wenpengx.tv.ui.FocusRow>
 
         <FrameLayout
             android:id="@+id/content"

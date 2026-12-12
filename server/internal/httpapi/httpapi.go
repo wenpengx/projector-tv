@@ -34,6 +34,7 @@ import (
 type Server struct {
 	Pool       *pgxpool.Pool
 	Crawler    *catalog.Crawler
+	Douban     interface{ Want(id int64) } // 详情页打开时优先补豆瓣分
 	AppKey     string
 	ReleaseDir string
 	ImgDir     string
@@ -509,6 +510,9 @@ FROM titles t WHERE t.id=$1`, id).Scan(&d.ID, &d.Title, &d.Year, &d.Cat, &d.Genr
 		return
 	}
 	d.Score = float64(int(score*10+0.5)) / 10
+	if d.Score == 0 && s.Douban != nil {
+		s.Douban.Want(id)
+	}
 	var p Progress
 	if err := s.Pool.QueryRow(ctx, `SELECT ep_index, ep_name, position_ms, duration_ms FROM history WHERE title_id=$1`, id).Scan(&p.Ep, &p.EpName, &p.Pos, &p.Dur); err == nil {
 		d.Progress = &p

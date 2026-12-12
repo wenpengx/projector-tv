@@ -53,7 +53,7 @@ func env(k, def string) string {
 func main() {
 	log.SetFlags(log.LstdFlags)
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats|pair")
+		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats|pair|regenre")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -100,6 +100,32 @@ func main() {
 		fmt.Println(m["text"])
 	case "stats":
 		stats(ctx, pool)
+	case "regenre":
+		// 按新规则统一已入库影片的小类型名
+		rows, err := pool.Query(ctx, `SELECT DISTINCT cat, genre FROM titles WHERE genre <> ''`)
+		if err != nil {
+			log.Fatal(err)
+		}
+		type pair struct{ cat, genre string }
+		var ps []pair
+		for rows.Next() {
+			var p pair
+			if rows.Scan(&p.cat, &p.genre) == nil {
+				ps = append(ps, p)
+			}
+		}
+		rows.Close()
+		changed := int64(0)
+		for _, p := range ps {
+			if g := norm.CanonGenre(p.cat, p.genre); g != p.genre {
+				tag, err := pool.Exec(ctx, `UPDATE titles SET genre=$3 WHERE cat=$1 AND genre=$2`, p.cat, p.genre, g)
+				if err != nil {
+					log.Fatal(err)
+				}
+				changed += tag.RowsAffected()
+			}
+		}
+		fmt.Printf("小类型统一：改了 %d 部\n", changed)
 	case "pair":
 		code := fmt.Sprintf("%06d", randInt(1000000))
 		if _, err := pool.Exec(ctx, `DELETE FROM pair_codes WHERE expires_at < now()`); err != nil {
@@ -119,12 +145,14 @@ func serve(ctx context.Context, pool *pgxpool.Pool, crawler *catalog.Crawler, im
 	crawler.MaxSites = maxSites
 	go crawler.Run(ctx)
 	go douban.Loop(ctx, pool)
+	enricher := &douban.Enricher{Pool: pool, Store: crawler.Store}
+	go enricher.Run(ctx)
 	go dailyLoop(ctx, im, crawler)
 	go liveLoop(ctx, im)
 
 	dataDir := env("DATA_DIR", "/var/lib/projector-tv")
 	api := &httpapi.Server{
-		Pool: pool, Crawler: crawler, AppKey: os.Getenv("APP_KEY"),
+		Pool: pool, Crawler: crawler, Douban: enricher, AppKey: os.Getenv("APP_KEY"),
 		ReleaseDir: env("RELEASE_DIR", filepath.Join(dataDir, "releases")),
 		ImgDir:     filepath.Join(dataDir, "img"),
 	}

@@ -10,35 +10,43 @@ key() { for k in "$@"; do adb shell input keyevent "$k"; sleep 0.6; done; }
 
 adb install -r "$APK"
 adb shell am start -n $PKG/com.wenpengx.tv.ui.MainActivity
-shot home-launch 15
-key DPAD_DOWN
-shot home-focus-row1 5
-key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT
-shot home-row1-moved 5
-key DPAD_DOWN
-shot home-row2 5
-key MENU DPAD_RIGHT
-shot movie-tab 6
+shot movie-launch 15
 key DPAD_DOWN DPAD_DOWN
 shot movie-grid 5
-key DPAD_DOWN DPAD_RIGHT DPAD_RIGHT
-shot movie-grid-row2 5
-key DPAD_CENTER
-shot movie-detail 8
-key BACK MENU DPAD_RIGHT
+key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_RIGHT
+shot movie-grid-scrolled 5
+key DPAD_UP DPAD_UP DPAD_UP
+shot back-to-chips 3
+key DPAD_UP
+shot back-to-tab 3
+key DPAD_RIGHT
 shot tv-tab 6
+key DPAD_DOWN DPAD_RIGHT DPAD_RIGHT
+shot tv-chip-focused-not-picked 4
+key DPAD_CENTER
+shot tv-chip-picked 6
+key DPAD_DOWN DPAD_RIGHT
+shot tv-genre-grid 4
+key DPAD_UP DPAD_UP
+shot tv-back-to-tab 3
 key DPAD_DOWN DPAD_DOWN DPAD_CENTER
 shot tv-detail 8
 key DPAD_DOWN
 shot tv-detail-episodes 3
-key BACK MENU DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT
-shot more-tab 6
-key DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_DOWN DPAD_DOWN DPAD_CENTER
-shot movie-detail-again 6
+key BACK MENU DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT
+shot short-tab 6
+key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT
+shot mine 6
+key DPAD_DOWN DPAD_DOWN
+shot mine-rows 4
 key DPAD_CENTER
-shot player-start 20
+shot mine-detail 8
+key DPAD_CENTER
+shot player-start 25
 key DPAD_DOWN
 shot player-panel 3
+key DPAD_UP DPAD_RIGHT
+shot player-panel-lines 3
 key BACK BACK
 adb logcat -d -t 400 '*:W' > "$OUT/logcat.txt" || true
 echo done

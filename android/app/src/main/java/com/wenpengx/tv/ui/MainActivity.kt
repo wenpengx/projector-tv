@@ -4,21 +4,26 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.wenpengx.tv.App
 import com.wenpengx.tv.BuildConfig
 import com.wenpengx.tv.R
 import com.wenpengx.tv.databinding.ActivityMainBinding
 import com.wenpengx.tv.net.Card
+import com.wenpengx.tv.update.Updater
 
 /**
- * 主界面：顶部一行导航（焦点停留即切换），下面是内容；整屏背景跟随焦点所在的影片。
+ * 主界面：顶部一行分类（焦点停留即切换），下面是该分类的海报墙；整屏背景跟随焦点所在的影片。
+ * 从内容区往上回到顶栏时，焦点总是回到当前分类上，不会误切到别的分类。
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
@@ -30,9 +35,11 @@ class MainActivity : AppCompatActivity() {
     data class Tab(val key: String, val name: String)
 
     private val tabs = listOf(
-        Tab("home", "首页"), Tab("movie", "电影"), Tab("tv", "电视剧"), Tab("variety", "综艺"),
-        Tab("anime", "动漫"), Tab("live", "直播"), Tab("more", "更多"),
+        Tab("movie", "电影"), Tab("tv", "电视剧"), Tab("variety", "综艺"), Tab("anime", "动漫"),
+        Tab("short", "短剧"), Tab("doc", "纪录片"), Tab("sports", "体育"), Tab("adult", "伦理"),
+        Tab("other", "其他"), Tab("live", "直播"),
     )
+    private val mineIndex get() = tabs.size // 「我的」排在分类后面
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,25 +56,34 @@ class MainActivity : AppCompatActivity() {
             val v = inflater.inflate(R.layout.item_chip, b.tabs, false) as TextView
             v.text = t.name
             v.textSize = 17f
-            v.setOnFocusChangeListener { _, has ->
-                if (has) {
-                    handler.removeCallbacksAndMessages(TAB_TOKEN)
-                    if (t.key != "live") handler.postAtTime({ select(i) }, TAB_TOKEN, android.os.SystemClock.uptimeMillis() + 220)
-                }
-            }
+            v.setOnFocusChangeListener { _, has -> if (has && t.key != "live") selectSoon(i) else if (has) cancelSelect() }
             v.setOnClickListener { if (t.key == "live") openLive() else select(i) }
             b.tabs.addView(v)
             tabViews += v
         }
+        b.navSearch.setOnFocusChangeListener { _, has -> if (has) cancelSelect() }
         b.navSearch.setOnClickListener { Toast.makeText(this, "搜索马上就来", Toast.LENGTH_SHORT).show() }
-        b.navMine.setOnClickListener { Toast.makeText(this, "「我的」马上就来", Toast.LENGTH_SHORT).show() }
+        b.navMine.setOnFocusChangeListener { _, has -> if (has) selectSoon(mineIndex) }
+        b.navMine.setOnClickListener { select(mineIndex) }
+        b.topBar.current = { currentTabView() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = onBack()
         })
         select(0)
         tabViews[0].requestFocus()
+        Updater.checkOnStart(this, lifecycleScope)
     }
+
+    private fun selectSoon(i: Int) {
+        cancelSelect()
+        handler.postAtTime({ select(i) }, TAB_TOKEN, SystemClock.uptimeMillis() + 250)
+    }
+
+    private fun cancelSelect() = handler.removeCallbacksAndMessages(TAB_TOKEN)
+
+    private fun currentTabView(): View =
+        if (current == mineIndex) b.navMine else tabViews[current.coerceIn(0, tabViews.size - 1)]
 
     private fun openLive() {
         Toast.makeText(this, "直播马上就来", Toast.LENGTH_SHORT).show()
@@ -77,20 +93,9 @@ class MainActivity : AppCompatActivity() {
         if (i == current) return
         current = i
         tabViews.forEachIndexed { j, v -> v.isActivated = j == i }
-        val t = tabs[i]
-        val f: Fragment = when (t.key) {
-            "home" -> HomeFragment()
-            "more" -> MoreFragment()
-            else -> GridFragment.of(t.key)
-        }
-        supportFragmentManager.popBackStack(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
+        b.navMine.isActivated = i == mineIndex
+        val f: Fragment = if (i == mineIndex) MineFragment() else GridFragment.of(tabs[i].key)
         supportFragmentManager.beginTransaction().setReorderingAllowed(true).replace(R.id.content, f).commit()
-    }
-
-    /** 从「更多」进入某个大类。 */
-    fun openCat(code: String) {
-        supportFragmentManager.beginTransaction().setReorderingAllowed(true)
-            .replace(R.id.content, GridFragment.of(code)).addToBackStack(code).commit()
     }
 
     private val backdropRunnable = Runnable { pendingBackdrop?.let { Images.backdrop(b.backdrop, it) } }
@@ -108,12 +113,9 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, DetailActivity::class.java).putExtra("id", c.id).putExtra("poster", c.poster).putExtra("title", c.title))
     }
 
-    private fun topBarHasFocus() = b.topBar.hasFocus()
-
     private fun onBack() {
         when {
-            !topBarHasFocus() && supportFragmentManager.backStackEntryCount > 0 -> supportFragmentManager.popBackStack()
-            !topBarHasFocus() -> tabViews[current.coerceAtLeast(0)].requestFocus()
+            !b.topBar.hasFocus() -> currentTabView().requestFocus()
             current != 0 -> {
                 tabViews[0].requestFocus()
                 select(0)
@@ -128,7 +130,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
-            tabViews[current.coerceAtLeast(0)].requestFocus()
+            currentTabView().requestFocus()
             return true
         }
         return super.onKeyDown(keyCode, event)

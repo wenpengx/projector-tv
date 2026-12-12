@@ -15,14 +15,17 @@ import com.wenpengx.tv.databinding.FragmentGridBinding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** 分类海报墙：顶部一排小类型（单选），下面 6 列海报，按最近更新排序，滚到底自动加载。 */
+/**
+ * 分类海报墙：顶部一排小类型（按确认键才切换，选中的一直高亮），下面 6 列海报，按最近更新排序，滚到底自动加载。
+ * 从海报往上回到小类型时，焦点落在当前选中的那个上。
+ */
 class GridFragment : Fragment() {
     private var _b: FragmentGridBinding? = null
     private val b get() = _b!!
     private val cat get() = requireArguments().getString("cat").orEmpty()
     private val handler = Handler(Looper.getMainLooper())
 
-    private val chips = ChipAdapter(onFocus = { i -> handler.removeCallbacksAndMessages(null); handler.postDelayed({ pickGenre(i) }, 400) }, onClick = { i -> pickGenre(i) })
+    private val chips = ChipAdapter(onClick = { i -> pickGenre(i) })
     private val posters = PosterAdapter(
         widthRes = R.dimen.grid_poster_w,
         heightRes = R.dimen.grid_poster_h,
@@ -65,12 +68,15 @@ class GridFragment : Fragment() {
 
     private fun onPosterFocus(c: com.wenpengx.tv.net.Card, pos: Int) {
         (activity as? MainActivity)?.focusCard(c)
+        // 小类型那一排记住的是"选中的"，不是刚才路过的，往上回去时落在选中的上面
+        _b?.genres?.let { g -> if (chips.selected >= 0 && g.selectedPosition != chips.selected) g.selectedPosition = chips.selected }
         if (pos >= posters.items.size - 12) loadMore()
     }
 
     private fun pickGenre(i: Int) {
         val g = if (i <= 0) "" else chips.items.getOrNull(i) ?: return
         if (g == genre && page > 0) return
+        _b?.status?.visibility = View.GONE
         genre = g
         chips.selected = i
         reload()

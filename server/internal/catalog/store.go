@@ -173,7 +173,7 @@ func saveOne(ctx context.Context, tx pgx.Tx, e Entry) error {
 		}
 	}
 	if id == 0 {
-		if id, err = findID(ctx, tx, `SELECT id FROM titles WHERE merge_key=$1`, key); err != nil {
+		if id, err = findID(ctx, tx, `SELECT id FROM titles WHERE merge_key=$1 UNION ALL SELECT title_id FROM title_alias WHERE merge_key=$1 LIMIT 1`, key); err != nil {
 			return err
 		}
 	}
