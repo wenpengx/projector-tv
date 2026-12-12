@@ -20,15 +20,9 @@ class MoreFragment : Fragment() {
     private val cats = mutableListOf<Cat>()
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        val grid = VerticalGridView(requireContext())
-        val edge = resources.getDimensionPixelSize(R.dimen.edge)
-        grid.setPadding(edge, edge / 2, edge, edge)
-        grid.clipToPadding = false
-        grid.clipChildren = false
-        grid.setNumColumns(4)
+        val grid = inflater.inflate(R.layout.fragment_more, container, false) as VerticalGridView
         grid.setHorizontalSpacing(resources.getDimensionPixelSize(R.dimen.gap) + 8)
         grid.setVerticalSpacing(resources.getDimensionPixelSize(R.dimen.gap) + 8)
-        grid.setFocusOutAllowed(true, false)
         grid.adapter = adapter
         return grid
     }

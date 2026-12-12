@@ -44,7 +44,6 @@ class GridFragment : Fragment() {
         b.genres.apply {
             adapter = chips
             setItemSpacing(6)
-            setFocusOutAllowed(true, true)
         }
         b.grid.apply {
             adapter = posters
@@ -53,7 +52,6 @@ class GridFragment : Fragment() {
             setVerticalSpacing(resources.getDimensionPixelSize(R.dimen.gap) + 4)
             windowAlignment = BaseGridView.WINDOW_ALIGN_LOW_EDGE
             windowAlignmentOffsetPercent = 30f
-            setFocusOutAllowed(true, false)
             setHasFixedSize(true)
         }
         chips.submit(listOf("全部"), 0)

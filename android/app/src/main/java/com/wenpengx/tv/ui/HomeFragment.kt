@@ -34,7 +34,6 @@ class HomeFragment : Fragment() {
             windowAlignmentOffsetPercent = 0f
             windowAlignmentOffset = 0
             itemAlignmentOffsetPercent = 0f
-            setFocusOutAllowed(true, false)
             setHasFixedSize(true)
         }
     }
