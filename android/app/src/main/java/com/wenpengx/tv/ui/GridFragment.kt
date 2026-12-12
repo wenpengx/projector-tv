@@ -16,8 +16,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * 分类海报墙：顶部一排小类型（按确认键才切换，选中的一直高亮），下面 6 列海报，按最近更新排序，滚到底自动加载。
- * 从海报往上回到小类型时，焦点落在当前选中的那个上。
+ * 分类海报墙：第一排小类型，第二排「有评分 / 无评分」（都是按确认键才切换，选中的一直高亮），
+ * 下面 6 列海报，滚到底自动加载。有评分的按分数从高到低；这一类还没有评分的片就自动换到「无评分」。
+ * 从海报往上回去时，焦点落在当前选中的那个上。
  */
 class GridFragment : Fragment() {
     private var _b: FragmentGridBinding? = null
@@ -26,6 +27,7 @@ class GridFragment : Fragment() {
     private val handler = Handler(Looper.getMainLooper())
 
     private val chips = ChipAdapter(onClick = { i -> pickGenre(i) })
+    private val ratedChips = ChipAdapter(onClick = { i -> pickRated(i == 0) })
     private val posters = PosterAdapter(
         widthRes = R.dimen.grid_poster_w,
         heightRes = R.dimen.grid_poster_h,
@@ -34,6 +36,7 @@ class GridFragment : Fragment() {
     )
 
     private var genre = ""
+    private var rated = true // true=有评分（高到低），false=无评分
     private var page = 0
     private var more = true
     private var job: Job? = null
@@ -57,6 +60,11 @@ class GridFragment : Fragment() {
             windowAlignmentOffsetPercent = 30f
             setHasFixedSize(true)
         }
+        b.rated.apply {
+            adapter = ratedChips
+            setItemSpacing(6)
+        }
+        ratedChips.submit(listOf("有评分", "无评分"), 0)
         chips.submit(listOf("全部"), 0)
         viewLifecycleOwner.lifecycleScope.launch {
             runCatching { App.instance.api.genres(cat) }.onSuccess { g ->
@@ -70,6 +78,7 @@ class GridFragment : Fragment() {
         (activity as? MainActivity)?.focusCard(c)
         // 小类型那一排记住的是"选中的"，不是刚才路过的，往上回去时落在选中的上面
         _b?.genres?.let { g -> if (chips.selected >= 0 && g.selectedPosition != chips.selected) g.selectedPosition = chips.selected }
+        _b?.rated?.let { g -> if (g.selectedPosition != ratedChips.selected) g.selectedPosition = ratedChips.selected }
         if (pos >= posters.items.size - 12) loadMore()
     }
 
@@ -79,6 +88,16 @@ class GridFragment : Fragment() {
         _b?.status?.visibility = View.GONE
         genre = g
         chips.selected = i
+        rated = true // 换了小类型，先看有评分的
+        ratedChips.selected = 0
+        reload()
+    }
+
+    private fun pickRated(r: Boolean) {
+        if (r == rated && page > 0) return
+        _b?.status?.visibility = View.GONE
+        rated = r
+        ratedChips.selected = if (r) 0 else 1
         reload()
     }
 
@@ -94,11 +113,17 @@ class GridFragment : Fragment() {
         if (!more || (!force && job?.isActive == true)) return
         val next = page + 1
         val g = genre
+        val rd = rated
         job = viewLifecycleOwner.lifecycleScope.launch {
-            val res = runCatching { App.instance.api.titles(cat, g, next) }
+            val res = runCatching { App.instance.api.titles(cat, g, next, rated = rd) }
             val view = _b ?: return@launch
-            if (g != genre) return@launch
+            if (g != genre || rd != rated) return@launch
             res.onSuccess { r ->
+                if (next == 1 && rd && r.items.isEmpty()) {
+                    // 这一类还没有评分的片：直接看无评分的
+                    pickRated(false)
+                    return@onSuccess
+                }
                 page = next
                 more = r.more
                 posters.append(r.items)

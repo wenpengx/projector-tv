@@ -35,12 +35,12 @@ class MainActivity : AppCompatActivity() {
     data class Tab(val key: String, val name: String)
 
     private val tabs = listOf(
-        Tab("top", "评分"), Tab("movie", "电影"), Tab("tv", "电视剧"), Tab("variety", "综艺"), Tab("anime", "动漫"),
+        Tab("movie", "电影"), Tab("tv", "电视剧"), Tab("variety", "综艺"), Tab("anime", "动漫"),
         Tab("short", "短剧"), Tab("doc", "纪录片"), Tab("sports", "体育"), Tab("adult", "伦理"),
         Tab("other", "其他"), Tab("live", "直播"),
     )
     private val mineIndex get() = tabs.size // 「我的」排在分类后面
-    private val homeIndex = 1 // 打开时停在「电影」，返回键也回到这里
+    private val homeIndex = 0 // 打开时停在「电影」，返回键也回到这里
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

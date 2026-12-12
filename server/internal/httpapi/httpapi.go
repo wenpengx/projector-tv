@@ -407,51 +407,22 @@ func (s *Server) cats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"cats": c, "liveChannels": lc})
 }
 
-// catTop 是「评分」页：所有有评分的片按分数从高到低，小类型那一排是各大类。
-const catTop = "top"
-
-// wallOrder 是分类海报墙的排序：有评分的在前、分数从高到低，没评分的在后（有海报的在前，再按更新时间）。
-// 和索引 titles_wall2 / titles_wall2_genre 一致，改这里要一起改。
-const wallOrder = `ORDER BY (t.score = 0), t.score DESC, (t.poster = ''), t.updated_at DESC`
-
-// topCat 把「评分」页小类型上的中文名换成大类代码；「全部」或不认识的返回空。
-func topCat(name string) string {
-	for _, c := range norm.Cats {
-		if c.Name == name {
-			return c.Code
-		}
+// 海报墙的筛选和排序（和 schema.sql 里 titles_rated* / titles_unrated* 索引一致，改这里要一起改）：
+// rated=1 只看有评分的，分数从高到低；rated=0 只看没评分的，有海报的在前、再按更新时间；
+// 不带 rated（0.2.0 的老版本）：有评分的在前，没评分的在后。
+func wallQuery(rated string) (filter, order string) {
+	switch rated {
+	case "1":
+		return " AND t.score > 0", " ORDER BY t.score DESC, t.updated_at DESC"
+	case "0":
+		return " AND t.score = 0", " ORDER BY (t.poster = ''), t.updated_at DESC"
 	}
-	return ""
-}
-
-func (s *Server) topGenres(ctx context.Context) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT cat FROM titles WHERE score > 0 AND cat <> 'other' GROUP BY cat HAVING count(*) >= 20`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	has := map[string]bool{}
-	for rows.Next() {
-		var c string
-		if rows.Scan(&c) == nil {
-			has[c] = true
-		}
-	}
-	out := []string{}
-	for _, c := range norm.Cats {
-		if has[c.Code] {
-			out = append(out, c.Name)
-		}
-	}
-	return out, rows.Err()
+	return "", " ORDER BY (t.score = 0), t.score DESC, (t.poster = ''), t.updated_at DESC"
 }
 
 func (s *Server) genres(w http.ResponseWriter, r *http.Request) {
 	cat := r.URL.Query().Get("cat")
 	v, err := s.memo("genres:"+cat, 10*time.Minute, func() (any, error) {
-		if cat == catTop {
-			return s.topGenres(r.Context())
-		}
 		rows, err := s.Pool.Query(r.Context(), `SELECT genre FROM titles WHERE cat=$1 AND genre<>'' GROUP BY genre HAVING count(*) >= 20 ORDER BY count(*) DESC LIMIT 14`, cat)
 		if err != nil {
 			return nil, err
@@ -489,15 +460,11 @@ func (s *Server) titles(w http.ResponseWriter, r *http.Request) {
 	var items []Card
 	var err error
 	off := (page - 1) * size
-	switch {
-	case cat == catTop && topCat(genre) == "":
-		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.score > 0 AND t.cat <> 'other' ORDER BY t.score DESC, t.updated_at DESC LIMIT $1 OFFSET $2`, size+1, off)
-	case cat == catTop:
-		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.score > 0 AND t.cat=$1 ORDER BY t.score DESC, t.updated_at DESC LIMIT $2 OFFSET $3`, topCat(genre), size+1, off)
-	case genre == "":
-		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.cat=$1 `+wallOrder+` LIMIT $2 OFFSET $3`, cat, size+1, off)
-	default:
-		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.cat=$1 AND t.genre=$2 `+wallOrder+` LIMIT $3 OFFSET $4`, cat, genre, size+1, off)
+	filter, order := wallQuery(q.Get("rated"))
+	if genre == "" {
+		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.cat=$1`+filter+order+` LIMIT $2 OFFSET $3`, cat, size+1, off)
+	} else {
+		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t WHERE t.cat=$1 AND t.genre=$2`+filter+order+` LIMIT $3 OFFSET $4`, cat, genre, size+1, off)
 	}
 	if err != nil {
 		fail(w, err)

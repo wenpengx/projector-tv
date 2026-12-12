@@ -12,11 +12,17 @@ adb install -r "$APK"
 adb shell am start -n $PKG/com.wenpengx.tv.ui.MainActivity
 shot movie-launch 15
 key DPAD_DOWN DPAD_DOWN
-shot movie-grid 5
+shot rated-row-focused 4
+key DPAD_RIGHT DPAD_CENTER
+shot unrated-picked 6
+key DPAD_LEFT DPAD_CENTER
+shot rated-picked-again 6
 key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_RIGHT
 shot movie-grid-scrolled 5
-key DPAD_UP DPAD_UP DPAD_UP
-shot back-to-chips 3
+key DPAD_UP DPAD_UP
+shot back-to-rated-row 3
+key DPAD_UP
+shot back-to-genres 3
 key DPAD_UP
 shot back-to-tab 3
 key DPAD_RIGHT
@@ -25,11 +31,9 @@ key DPAD_DOWN DPAD_RIGHT DPAD_RIGHT
 shot tv-chip-focused-not-picked 4
 key DPAD_CENTER
 shot tv-chip-picked 6
-key DPAD_DOWN DPAD_RIGHT
-shot tv-genre-grid 4
-key DPAD_UP DPAD_UP
+key DPAD_UP
 shot tv-back-to-tab 3
-key DPAD_DOWN DPAD_DOWN DPAD_CENTER
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
 shot tv-detail 8
 key DPAD_DOWN
 shot tv-detail-episodes 3
@@ -47,14 +51,8 @@ key DPAD_DOWN
 shot player-panel 3
 key DPAD_UP DPAD_RIGHT
 shot player-panel-lines 3
-key BACK BACK
-adb shell am start -S -n $PKG/com.wenpengx.tv.ui.MainActivity
-sleep 14
-key DPAD_LEFT
-shot top-tab 6
-key DPAD_DOWN DPAD_DOWN
-shot top-grid 4
-key MENU DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT
+key BACK BACK BACK
+key MENU DPAD_LEFT
 shot nav-search-focused 2
 key DPAD_CENTER
 shot search-open 6

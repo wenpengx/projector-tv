@@ -44,8 +44,8 @@ class Api(private val net: Net, private val app: App) {
     suspend fun home(): HomeResp = get("/api/home")
     suspend fun cats(): CatsResp = get("/api/cats")
     suspend fun genres(cat: String): GenresResp = get("/api/genres?cat=${enc(cat)}")
-    suspend fun titles(cat: String, genre: String, page: Int, size: Int = 36): PageResp =
-        get("/api/titles?cat=${enc(cat)}&genre=${enc(genre)}&page=$page&size=$size")
+    suspend fun titles(cat: String, genre: String, page: Int, size: Int = 36, rated: Boolean = true): PageResp =
+        get("/api/titles?cat=${enc(cat)}&genre=${enc(genre)}&rated=${if (rated) 1 else 0}&page=$page&size=$size")
     suspend fun detail(id: Long): Detail = get("/api/titles/$id")
     suspend fun refreshTitle(id: Long) = send("POST", "/api/titles/$id/refresh")
     suspend fun search(q: String): PageResp = get("/api/search?q=${enc(q)}")
