@@ -165,7 +165,7 @@ func Category(typeName, name string) (cat, genre string) {
 		cat = CatAdult
 	case has("预告", "花絮", "解说"):
 		cat = CatOther // 预告片/花絮不是正片，别混进电影
-	case has("短剧", "短劇", "爽文", "微剧"):
+	case has("短剧", "短劇", "爽文", "微剧", "爽剧", "漫剧", "反转", "逆袭", "霸总", "战神", "赘婿"):
 		cat = CatShort
 	case has("纪录", "记录", "紀錄"):
 		cat = CatDoc
