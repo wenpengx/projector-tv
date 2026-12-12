@@ -143,3 +143,16 @@ CREATE TABLE IF NOT EXISTS reports (
 CREATE INDEX IF NOT EXISTS titles_norm_trgm ON titles USING gin (norm gin_trgm_ops);
 
 CREATE INDEX IF NOT EXISTS titles_title_trgm ON titles USING gin (title gin_trgm_ops)
+;
+
+CREATE TABLE IF NOT EXISTS devices (
+  token_hash    text PRIMARY KEY,
+  name          text NOT NULL DEFAULT '',
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  last_seen     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS pair_codes (
+  code          text PRIMARY KEY,
+  expires_at    timestamptz NOT NULL
+)

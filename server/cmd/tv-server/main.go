@@ -6,14 +6,17 @@
 //	tv-server live               只刷新直播
 //	tv-server report             打印最近一次报告
 //	tv-server stats              片库统计
+//	tv-server pair               生成投影配对码
 package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"log"
+	"math/big"
 	"net/http"
 	"os"
 	"os/signal"
@@ -32,6 +35,14 @@ import (
 	"projectortv/internal/sources"
 )
 
+func randInt(n int64) int64 {
+	v, err := rand.Int(rand.Reader, big.NewInt(n))
+	if err != nil {
+		log.Fatal(err)
+	}
+	return v.Int64()
+}
+
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
@@ -42,7 +53,7 @@ func env(k, def string) string {
 func main() {
 	log.SetFlags(log.LstdFlags)
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats")
+		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats|pair")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -89,6 +100,15 @@ func main() {
 		fmt.Println(m["text"])
 	case "stats":
 		stats(ctx, pool)
+	case "pair":
+		code := fmt.Sprintf("%06d", randInt(1000000))
+		if _, err := pool.Exec(ctx, `DELETE FROM pair_codes WHERE expires_at < now()`); err != nil {
+			log.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO pair_codes (code, expires_at) VALUES ($1, now() + interval '10 minutes') ON CONFLICT (code) DO UPDATE SET expires_at = EXCLUDED.expires_at`, code); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("配对码：%s（10 分钟内在投影上输入，只能用一次）\n", code)
 	default:
 		log.Fatalf("不认识的命令 %q", os.Args[1])
 	}

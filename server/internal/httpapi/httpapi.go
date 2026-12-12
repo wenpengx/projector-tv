@@ -1,9 +1,11 @@
-// Package httpapi 是给投影 App 用的接口。所有接口都要带 X-App-Key（图片/安装包可用 ?k=）。
+// Package httpapi 是给投影 App 用的接口。除健康检查和配对外都要凭证，见 auth。
 package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -36,8 +38,11 @@ type Server struct {
 	ReleaseDir string
 	ImgDir     string
 
-	cacheMu sync.Mutex
-	cache   map[string]cached
+	cacheMu    sync.Mutex
+	cache      map[string]cached
+	devices    map[string]time.Time
+	pairWindow time.Time
+	pairFails  int
 }
 
 type cached struct {
@@ -69,6 +74,7 @@ func (s *Server) memo(key string, ttl time.Duration, f func() (any, error)) (any
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("POST /api/pair", s.pair)
 	mux.HandleFunc("GET /api/home", s.auth(s.home))
 	mux.HandleFunc("GET /api/cats", s.auth(s.cats))
 	mux.HandleFunc("GET /api/genres", s.auth(s.genres))
@@ -103,18 +109,95 @@ func logRequests(h http.Handler) http.Handler {
 	})
 }
 
+// auth 接受两种凭证：服务器本机用的 APP_KEY（X-App-Key），或投影配对后拿到的设备令牌
+// （X-Device-Token；图片和安装包地址里用 ?t=）。
 func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		k := r.Header.Get("X-App-Key")
-		if k == "" {
-			k = r.URL.Query().Get("k")
-		}
-		if s.AppKey == "" || subtle.ConstantTimeCompare([]byte(k), []byte(s.AppKey)) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if k := r.Header.Get("X-App-Key"); k != "" && s.AppKey != "" && subtle.ConstantTimeCompare([]byte(k), []byte(s.AppKey)) == 1 {
+			h(w, r)
 			return
 		}
-		h(w, r)
+		t := r.Header.Get("X-Device-Token")
+		if t == "" {
+			t = r.URL.Query().Get("t")
+		}
+		if t != "" && s.deviceOK(r.Context(), t) {
+			h(w, r)
+			return
+		}
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 	}
+}
+
+func hashToken(t string) string {
+	h := sha256.Sum256([]byte(t))
+	return hex.EncodeToString(h[:])
+}
+
+func (s *Server) deviceOK(ctx context.Context, token string) bool {
+	hash := hashToken(token)
+	s.cacheMu.Lock()
+	if s.devices == nil {
+		s.devices = map[string]time.Time{}
+	}
+	at, ok := s.devices[hash]
+	s.cacheMu.Unlock()
+	if ok && time.Since(at) < 10*time.Minute {
+		return true
+	}
+	tag, err := s.Pool.Exec(ctx, `UPDATE devices SET last_seen=now() WHERE token_hash=$1`, hash)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false
+	}
+	s.cacheMu.Lock()
+	s.devices[hash] = time.Now()
+	s.cacheMu.Unlock()
+	return true
+}
+
+// pair 用一次性配对码换设备令牌。配对码由服务器上的 tv.sh pair 生成，10 分钟有效。
+func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
+	s.cacheMu.Lock()
+	if time.Since(s.pairWindow) > time.Minute {
+		s.pairWindow, s.pairFails = time.Now(), 0
+	}
+	tooMany := s.pairFails >= 10
+	s.cacheMu.Unlock()
+	if tooMany {
+		http.Error(w, "尝试次数太多，请一分钟后再试", http.StatusTooManyRequests)
+		return
+	}
+	var in struct {
+		Code string `json:"code"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&in); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	tag, err := s.Pool.Exec(r.Context(), `DELETE FROM pair_codes WHERE code=$1 AND expires_at > now()`, strings.TrimSpace(in.Code))
+	if err != nil || tag.RowsAffected() == 0 {
+		s.cacheMu.Lock()
+		s.pairFails++
+		s.cacheMu.Unlock()
+		http.Error(w, "配对码不对或已过期", http.StatusForbidden)
+		return
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		fail(w, err)
+		return
+	}
+	token := hex.EncodeToString(buf)
+	name := strings.TrimSpace(in.Name)
+	if r := []rune(name); len(r) > 40 {
+		name = string(r[:40])
+	}
+	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO devices (token_hash, name) VALUES ($1,$2)`, hashToken(token), name); err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"token": token})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
