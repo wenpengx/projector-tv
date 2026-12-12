@@ -106,7 +106,7 @@ class GridFragment : Fragment() {
                 view.status.text = "这里还没有内容，片库采集中"
             }.onFailure {
                 view.status.visibility = View.VISIBLE
-                view.status.text = "加载失败：${it.message}"
+                view.status.text = friendlyError(it)
             }
         }
     }

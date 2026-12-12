@@ -58,7 +58,7 @@ class MineFragment : Fragment() {
             val view = _b ?: return@launch
             if (hist.isFailure && fav.isFailure) {
                 view.status.visibility = View.VISIBLE
-                view.status.text = "连不上片库服务器：${hist.exceptionOrNull()?.message}"
+                view.status.text = friendlyError(hist.exceptionOrNull())
                 return@launch
             }
             val rows = listOf(

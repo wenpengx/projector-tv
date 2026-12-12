@@ -61,7 +61,7 @@ class DetailActivity : AppCompatActivity() {
                 .onFailure {
                     if (detail == null) {
                         b.status.visibility = View.VISIBLE
-                        b.status.text = "加载失败：${it.message}"
+                        b.status.text = friendlyError(it)
                     }
                 }
         }

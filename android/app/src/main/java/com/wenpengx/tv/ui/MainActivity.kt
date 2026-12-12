@@ -56,6 +56,8 @@ class MainActivity : AppCompatActivity() {
             val v = inflater.inflate(R.layout.item_chip, b.tabs, false) as TextView
             v.text = t.name
             v.textSize = 17f
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            v.setPadding(pad, v.paddingTop, pad, v.paddingBottom)
             v.setOnFocusChangeListener { _, has -> if (has && t.key != "live") selectSoon(i) else if (has) cancelSelect() }
             v.setOnClickListener { if (t.key == "live") openLive() else select(i) }
             b.tabs.addView(v)
