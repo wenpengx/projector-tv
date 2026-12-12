@@ -60,6 +60,9 @@ class Api(private val net: Net, private val app: App) {
         send("POST", "/api/history", json.encodeToString(HistoryIn.serializer(), HistoryIn(id, ep, epName, pos, dur, sid)))
     }
 
+    suspend fun crash(version: String, text: String) =
+        send("POST", "/api/crash", json.encodeToString(CrashIn.serializer(), CrashIn(version, text)))
+
     suspend fun deleteHistory(id: Long) = send("DELETE", "/api/history/$id")
     suspend fun setFavorite(id: Long, on: Boolean) = send(if (on) "PUT" else "DELETE", "/api/favorites/$id")
     suspend fun saveSkip(id: Long, intro: Int, outro: Int) =
@@ -82,4 +85,6 @@ class Api(private val net: Net, private val app: App) {
 
     @kotlinx.serialization.Serializable
     private data class PairIn(val code: String, val name: String)
+    @kotlinx.serialization.Serializable
+    private data class CrashIn(val version: String, val text: String)
 }

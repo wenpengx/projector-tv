@@ -131,7 +131,7 @@ func (im *Importer) RefreshLive(ctx context.Context, rep *Report) error {
 				m.name = strings.TrimSpace(c.Name)
 			}
 			for _, u := range c.URLs {
-				if !m.seen[u] && len(m.urls) < 12 {
+				if !m.seen[u] && len(m.urls) < 48 { // 先多收，试过之后每台只留能播的
 					m.seen[u] = true
 					m.urls = append(m.urls, u)
 				}
@@ -202,11 +202,13 @@ func (im *Importer) RefreshLive(ctx context.Context, rep *Report) error {
 	return tx.Commit(ctx)
 }
 
-// probeChannels 从服务器把每个频道的地址试一遍：能播的按打开速度排在前面（每台最多留 4 条），
+// probeChannels 从服务器把每个频道的地址试一遍：能播的按打开速度排在前面（每台最多留 6 条），
 // 打不开的去掉；IPv6 地址服务器试不了，放在最后留给投影自己试。
+// 同一个台的地址每次并排试 6 条，试够 6 条能播的就停。
 func probeChannels[T any](ctx context.Context, chs []T, urlsOf func(T) *[]string) {
+	const keep, batch = 6, 6
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 48)
+	sem := make(chan struct{}, 32)
 	for _, c := range chs {
 		us := urlsOf(c)
 		wg.Add(1)
@@ -219,23 +221,42 @@ func probeChannels[T any](ctx context.Context, chs []T, urlsOf func(T) *[]string
 				d time.Duration
 			}
 			var good []ok
-			var v6 []string
+			var v4, v6 []string
 			for _, u := range *us {
 				if pu, err := url.Parse(u); err == nil && strings.Contains(pu.Host, "[") {
 					v6 = append(v6, u)
-					continue
+				} else {
+					v4 = append(v4, u)
 				}
-				if len(good) >= 4 || ctx.Err() != nil {
-					break
+			}
+			for start := 0; start < len(v4) && len(good) < keep && ctx.Err() == nil; start += batch {
+				end := min(start+batch, len(v4))
+				res := make([]time.Duration, end-start)
+				var bw sync.WaitGroup
+				for i := start; i < end; i++ {
+					bw.Add(1)
+					go func() {
+						defer bw.Done()
+						pctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+						defer cancel()
+						d, err := fetch.Probe(pctx, v4[i])
+						if err != nil {
+							d = -1
+						}
+						res[i-start] = d
+					}()
 				}
-				pctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-				d, err := fetch.Probe(pctx, u)
-				cancel()
-				if err == nil {
-					good = append(good, ok{u, d})
+				bw.Wait()
+				for i, d := range res {
+					if d >= 0 {
+						good = append(good, ok{v4[start+i], d})
+					}
 				}
 			}
 			sort.SliceStable(good, func(i, j int) bool { return good[i].d < good[j].d })
+			if len(good) > keep {
+				good = good[:keep]
+			}
 			out := make([]string, 0, len(good)+len(v6))
 			for _, g := range good {
 				out = append(out, g.u)

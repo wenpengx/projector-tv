@@ -1,7 +1,6 @@
 package com.wenpengx.tv.update
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -66,7 +65,8 @@ object Updater {
             .show()
         scope.launch {
             val result = runCatching { fetch(activity, rel) }
-            dialog.dismiss()
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            runCatching { dialog.dismiss() }
             result.onSuccess { install(activity, it) }
                 .onFailure { toast(activity, "下载失败：${it.message}") }
         }
@@ -106,23 +106,23 @@ object Updater {
             toast(activity, "请在下一页允许「光影」安装应用，然后返回再点一次更新")
             try {
                 activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
-            } catch (_: ActivityNotFoundException) {
+            } catch (_: Exception) {
                 try {
                     activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
-                } catch (_: ActivityNotFoundException) {
+                } catch (_: Exception) {
                 }
             }
             checkedThisRun = false
             return
         }
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             activity.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            toast(activity, "这台设备不支持直接安装：${e.message}")
+        } catch (e: Exception) {
+            toast(activity, "这台设备不支持直接安装，请用 U 盘装")
         }
     }
 

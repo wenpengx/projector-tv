@@ -65,5 +65,22 @@ shot search-results-focus 4
 key DPAD_CENTER
 shot search-detail 6
 key BACK BACK
+key DPAD_LEFT
+shot nav-live-focused 2
+key DPAD_CENTER
+shot live-open 15
+key DPAD_DOWN DPAD_DOWN
+shot live-channel-3-preview 10
+key DPAD_LEFT DPAD_DOWN
+shot live-group-2 4
+key DPAD_RIGHT DPAD_CENTER
+shot live-full 12
+key DPAD_DOWN
+shot live-full-next-channel 8
+key DPAD_RIGHT
+shot live-full-next-line 8
+key BACK
+shot live-back-to-list 4
+key BACK
 adb logcat -d -t 400 '*:W' > "$OUT/logcat.txt" || true
 echo done

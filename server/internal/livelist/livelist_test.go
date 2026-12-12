@@ -60,6 +60,8 @@ func TestClassify(t *testing.T) {
 		{"2008春晚", "历年春晚", "", false},
 		{"慢摇DJ", "DJ音乐", "", false},
 		{"甄嬛传", "电视剧", "", false},
+		{"寻秦记", "港剧", "", false},
+		{"第一财经", "", "其他", true},
 	}
 	for _, c := range cases {
 		g, ok := Classify(c.name, c.orig)

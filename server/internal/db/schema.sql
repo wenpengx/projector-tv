@@ -188,4 +188,15 @@ CREATE INDEX IF NOT EXISTS titles_unrated_genre ON titles (cat, genre, (poster =
 
 DROP INDEX IF EXISTS titles_wall;
 
-DROP INDEX IF EXISTS titles_wall_genre
+DROP INDEX IF EXISTS titles_wall_genre;
+
+-- App 闪退记录（下次打开时上报）
+CREATE TABLE IF NOT EXISTS crashes (
+  id          bigserial PRIMARY KEY,
+  version     text NOT NULL DEFAULT '',
+  body        text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- 详情页找同系列各季（norm 前缀匹配）
+CREATE INDEX IF NOT EXISTS titles_norm_prefix ON titles (cat, norm text_pattern_ops)

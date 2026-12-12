@@ -68,6 +68,10 @@ data class Source(
 @Serializable
 data class Skip(val intro: Int = 0, val outro: Int = 0)
 
+/** 同一系列的一季（一部）。 */
+@Serializable
+data class Season(val id: Long, val label: String, val title: String = "", val poster: String = "", val current: Boolean = false)
+
 @Serializable
 data class Detail(
     val id: Long,
@@ -88,6 +92,7 @@ data class Detail(
     val sources: List<Source> = emptyList(),
     val favorite: Boolean = false,
     val skip: Skip = Skip(),
+    val seasons: List<Season> = emptyList(),
 ) {
     fun card() = Card(id, title, year, cat, genre, area, poster, score, remarks, desc, progress)
 

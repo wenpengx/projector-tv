@@ -89,16 +89,16 @@ class MainActivity : AppCompatActivity() {
         if (current == mineIndex) b.navMine else tabViews[current.coerceIn(0, tabViews.size - 1)]
 
     private fun openLive() {
-        Toast.makeText(this, "直播马上就来", Toast.LENGTH_SHORT).show()
+        startActivity(Intent(this, LiveActivity::class.java))
     }
 
     fun select(i: Int) {
-        if (i == current) return
+        if (i == current || supportFragmentManager.isStateSaved || isFinishing) return
         current = i
         tabViews.forEachIndexed { j, v -> v.isActivated = j == i }
         b.navMine.isActivated = i == mineIndex
         val f: Fragment = if (i == mineIndex) MineFragment() else GridFragment.of(tabs[i].key)
-        supportFragmentManager.beginTransaction().setReorderingAllowed(true).replace(R.id.content, f).commit()
+        supportFragmentManager.beginTransaction().setReorderingAllowed(true).replace(R.id.content, f).commitAllowingStateLoss()
     }
 
     private val backdropRunnable = Runnable { pendingBackdrop?.let { Images.backdrop(b.backdrop, it) } }

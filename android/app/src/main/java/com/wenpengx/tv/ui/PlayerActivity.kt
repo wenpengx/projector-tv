@@ -110,7 +110,7 @@ class PlayerActivity : AppCompatActivity() {
             ranked.forEach { speeds[it.index] = if (it.ok) it.bytesPerSec else -1 }
             val tested = ranked.map { it.index }
             order = tested + d.sources.indices.filter { it !in tested }
-            src = order.first()
+            src = order.firstOrNull() ?: 0
             play(pos)
         }
     }

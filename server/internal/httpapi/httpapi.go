@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -92,6 +93,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/favorites/{id}", s.auth(s.favDelete))
 	mux.HandleFunc("PUT /api/skip/{id}", s.auth(s.skipSave))
 	mux.HandleFunc("GET /api/live", s.auth(s.live))
+	mux.HandleFunc("POST /api/crash", s.auth(s.crash))
 	mux.HandleFunc("GET /api/sources", s.auth(s.sourcesStatus))
 	mux.HandleFunc("GET /api/report", s.auth(s.report))
 	mux.HandleFunc("GET /api/app/latest", s.auth(s.appLatest))
@@ -489,6 +491,92 @@ type SourceOut struct {
 	Groups   json.RawMessage `json:"groups"`
 }
 
+// Season 是同一系列里的一季（一部）。
+type Season struct {
+	ID      int64  `json:"id"`
+	Label   string `json:"label"`
+	Title   string `json:"title"`
+	Poster  string `json:"poster"`
+	Current bool   `json:"current,omitempty"`
+}
+
+// seasons 找出和这部片同一系列的各季/各部（纸牌屋 第1~6季、唐人街探案 1~3），按季数排；不成系列返回空。
+func (s *Server) seasons(ctx context.Context, id int64, title, cat, poster string) []Season {
+	base, n := norm.Season(title)
+	if n == 0 {
+		n = 1
+	}
+	key := norm.Title(base)
+	if len([]rune(key)) < 2 {
+		return nil
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT id, title, poster FROM titles
+WHERE cat=$1 AND id<>$2 AND norm LIKE $3 || '%' ORDER BY source_count DESC LIMIT 300`, cat, id, key)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	type cand struct {
+		id            int64
+		n             int
+		title, poster string
+	}
+	best := map[int]cand{n: {id, n, title, poster}}
+	for rows.Next() {
+		var cid int64
+		var t, p string
+		if rows.Scan(&cid, &t, &p) != nil {
+			continue
+		}
+		b, cn := norm.Season(t)
+		if cn == 0 {
+			cn = 1
+		}
+		if norm.Title(b) != key {
+			continue
+		}
+		if _, ok := best[cn]; !ok { // 同一季有多条时，按线路多的（查询已排好）
+			best[cn] = cand{cid, cn, t, p}
+		}
+	}
+	if len(best) < 2 {
+		return nil
+	}
+	unit := "季"
+	if cat == norm.CatMovie {
+		unit = "部"
+	}
+	out := make([]Season, 0, len(best))
+	for _, c := range best {
+		out = append(out, Season{ID: c.id, Label: "第" + strconv.Itoa(c.n) + unit, Title: c.title, Poster: c.poster, Current: c.id == id})
+	}
+	sort.Slice(out, func(i, j int) bool { return seasonNo(out[i].Label) < seasonNo(out[j].Label) })
+	return out
+}
+
+func seasonNo(label string) int {
+	v, _ := strconv.Atoi(strings.TrimRight(strings.TrimPrefix(label, "第"), "季部"))
+	return v
+}
+
+// crash 收 App 闪退时记下的错误（下次打开时发上来），写进日志和 crashes 表，方便查原因。
+func (s *Server) crash(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Version string `json:"version"`
+		Text    string `json:"text"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil || in.Text == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if len(in.Text) > 60000 {
+		in.Text = in.Text[:60000]
+	}
+	log.Printf("App 闪退（%s）：%s", in.Version, strings.SplitN(in.Text, "\n", 2)[0])
+	_, _ = s.Pool.Exec(r.Context(), `INSERT INTO crashes (version, body) VALUES ($1, $2)`, in.Version, in.Text)
+	writeJSON(w, map[string]any{"ok": true})
+}
+
 func (s *Server) detail(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
@@ -504,6 +592,7 @@ func (s *Server) detail(w http.ResponseWriter, r *http.Request) {
 		Episodes int         `json:"episodes"`
 		Sources  []SourceOut `json:"sources"`
 		Favorite bool        `json:"favorite"`
+		Seasons  []Season    `json:"seasons,omitempty"`
 		Skip     struct {
 			Intro int `json:"intro"`
 			Outro int `json:"outro"`
@@ -525,6 +614,7 @@ FROM titles t WHERE t.id=$1`, id).Scan(&d.ID, &d.Title, &d.Year, &d.Cat, &d.Genr
 		return
 	}
 	d.Score = float64(int(score*10+0.5)) / 10
+	d.Seasons = s.seasons(ctx, id, d.Title, d.Cat, d.Poster)
 	if d.Score == 0 && s.Douban != nil {
 		s.Douban.Want(id)
 	}

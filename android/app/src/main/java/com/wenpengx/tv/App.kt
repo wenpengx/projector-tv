@@ -20,9 +20,11 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        CrashLog.install(this)
         net = Net(this)
         api = Api(net, this)
         com.wenpengx.tv.ui.Images.init(this)
+        CrashLog.upload(this)
     }
 
     /** 配对后拿到的设备令牌。 */

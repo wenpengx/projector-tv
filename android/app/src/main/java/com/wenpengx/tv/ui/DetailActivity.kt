@@ -25,6 +25,7 @@ class DetailActivity : AppCompatActivity() {
     private val ranges = ChipAdapter(onFocus = { i -> showRange(i) }, onClick = { i -> showRange(i); b.episodes.requestFocus() })
     private val eps = ChipAdapter(layout = R.layout.item_episode, onClick = { i -> play(rangeStart + i) })
     private var rangeStart = 0
+    private val seasons = ChipAdapter(onClick = { i -> openSeason(i) })
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,13 +41,14 @@ class DetailActivity : AppCompatActivity() {
         }
         b.epRanges.adapter = ranges
         b.episodes.adapter = eps
+        b.seasons.adapter = seasons
         b.episodes.setItemSpacing(0)
         listOf(b.play, b.fav).forEach { v ->
             v.setOnFocusChangeListener { _, has -> v.animate().scaleX(if (has) 1.05f else 1f).scaleY(if (has) 1.05f else 1f).setDuration(150).start() }
         }
         b.play.setOnClickListener { resume() }
         b.fav.setOnClickListener { toggleFav() }
-        b.play.requestFocus()
+        if (!intent.getBooleanExtra("fromSeason", false)) b.play.requestFocus()
     }
 
     override fun onResume() {
@@ -95,6 +97,7 @@ class DetailActivity : AppCompatActivity() {
             else -> "▶  播放"
         }
         b.fav.text = if (d.favorite) "♥  已收藏" else "♡  收藏"
+        bindSeasons(d, first)
         if (d.isSeries) {
             b.epArea.visibility = View.VISIBLE
             val rs = names.indices.step(50).map { s -> "${s + 1}-${minOf(s + 50, names.size)}" }
@@ -105,6 +108,38 @@ class DetailActivity : AppCompatActivity() {
         } else {
             b.epArea.visibility = View.GONE
         }
+    }
+
+    /** 纸牌屋这种分好几季的：显示「共 6 季」和每一季，点一下换到那一季。 */
+    private fun bindSeasons(d: Detail, first: Boolean) {
+        if (d.seasons.size < 2) {
+            b.seasonArea.visibility = View.GONE
+            return
+        }
+        val unit = if (d.seasons.first().label.endsWith("部")) "部" else "季"
+        b.seasonArea.visibility = View.VISIBLE
+        b.seasonLabel.text = "共 ${d.seasons.size} $unit"
+        val cur = d.seasons.indexOfFirst { it.current }
+        val labels = d.seasons.map { it.label }
+        if (seasons.items != labels) seasons.submit(labels, cur)
+        if (first && intent.getBooleanExtra("fromSeason", false)) {
+            b.seasons.selectedPosition = maxOf(cur, 0)
+            b.seasons.requestFocus()
+        }
+    }
+
+    private fun openSeason(i: Int) {
+        val s = detail?.seasons?.getOrNull(i) ?: return
+        if (s.current) {
+            b.play.requestFocus()
+            return
+        }
+        startActivity(
+            Intent(this, DetailActivity::class.java).putExtra("id", s.id).putExtra("title", s.title)
+                .putExtra("poster", s.poster).putExtra("fromSeason", true)
+        )
+        overridePendingTransition(0, 0)
+        finish()
     }
 
     private fun showRange(i: Int) {

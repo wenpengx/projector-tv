@@ -38,6 +38,10 @@
         <activity android:name=".ui.DetailActivity" android:screenOrientation="landscape" />
         <activity android:name=".ui.SearchActivity" android:screenOrientation="landscape" />
         <activity
+            android:name=".ui.LiveActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
+            android:screenOrientation="landscape" />
+        <activity
             android:name=".ui.PlayerActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
             android:screenOrientation="landscape" />

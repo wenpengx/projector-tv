@@ -227,8 +227,15 @@ func Classify(name, orig string) (group string, ok bool) {
 	case hasAny(k, regionWords) || hasAny(o, regionWords):
 		return "地方", true
 	}
+	if !hasAny(k, stationWords) {
+		return "", false // 像「寻秦记」「鹿鼎记」这种轮播剧，不是电视台
+	}
 	return "其他", true
 }
+
+// stationWords 是「其他」组里电视台名字常带的字眼，没有这些字的多半是轮播剧。
+var stationWords = []string{"台", "频道", "TV", "新闻", "财经", "体育", "纪实", "少儿", "卡通", "卡酷", "炫动", "金鹰", "嘉佳",
+	"教育", "综合", "影院", "影视", "文化", "科教", "生活", "农业", "购物", "都市", "公共", "经济", "法治", "国际", "CHC", "CETV", "第一"}
 
 // 卫视按大家熟悉的顺序排。
 var satOrder = []string{"湖南", "浙江", "东方", "江苏", "北京", "深圳", "广东", "山东", "安徽", "天津", "湖北", "河南", "四川", "重庆",
