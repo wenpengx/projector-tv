@@ -53,7 +53,7 @@ func env(k, def string) string {
 func main() {
 	log.SetFlags(log.LstdFlags)
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats|pair|regenre")
+		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats|pair|regenre|recat")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -100,6 +100,39 @@ func main() {
 		fmt.Println(m["text"])
 	case "stats":
 		stats(ctx, pool)
+	case "recat":
+		// 大类和合并键对不上的（早先直接改过大类的），以及电视剧里混进来的短剧：改到正确大类，重复的合并
+		rows, err := pool.Query(ctx, `SELECT id, CASE WHEN cat='tv' AND genre ~ '(爽|漫剧|AI漫|反转|逆袭|霸总|战神|赘婿)' THEN 'short' ELSE cat END
+FROM titles WHERE cat <> split_part(merge_key, '|', 2) OR (cat='tv' AND genre ~ '(爽|漫剧|AI漫|反转|逆袭|霸总|战神|赘婿)')`)
+		if err != nil {
+			log.Fatal(err)
+		}
+		type job struct {
+			id  int64
+			cat string
+		}
+		var jobs []job
+		for rows.Next() {
+			var j job
+			if rows.Scan(&j.id, &j.cat) == nil {
+				jobs = append(jobs, j)
+			}
+		}
+		rows.Close()
+		moved, merged := 0, 0
+		for _, j := range jobs {
+			m, err := store.Recat(ctx, j.id, j.cat)
+			if err != nil {
+				log.Printf("改大类 %d：%v", j.id, err)
+				continue
+			}
+			if m {
+				merged++
+			} else {
+				moved++
+			}
+		}
+		fmt.Printf("改大类：%d 部改好，%d 部是重复的已合并\n", moved, merged)
 	case "regenre":
 		// 按新规则统一已入库影片的小类型名
 		rows, err := pool.Query(ctx, `SELECT DISTINCT cat, genre FROM titles WHERE genre <> ''`)

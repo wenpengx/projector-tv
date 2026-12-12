@@ -49,6 +49,8 @@ func TestCategory(t *testing.T) {
 		{"日剧", CatTV, "日剧"},
 		{"AI漫剧", CatShort, "AI漫"},
 		{"反转爽剧", CatShort, "反转爽"},
+		{"古装仙侠短剧", CatShort, "古装仙侠"},
+		{"ai短剧", CatShort, "AI"},
 	}
 	for _, c := range cases {
 		cat, genre := Category(c.typ, "")

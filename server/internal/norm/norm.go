@@ -221,6 +221,16 @@ var canonByCat = map[string]map[string]string{
 
 // CanonGenre 把小类型名统一（主要是地区）。不认识的原样返回。
 func CanonGenre(cat, g string) string {
+	if cat == CatShort {
+		// 「古装仙侠短剧」去掉「剧」后剩「古装仙侠短」：短剧分类下再去掉「短」
+		if t := strings.TrimSuffix(g, "短"); t != g && len([]rune(t)) >= 2 {
+			g = t
+		}
+		if strings.EqualFold(g, "ai") {
+			g = "AI"
+		}
+		return g
+	}
 	r, ok := regionAlias[g]
 	if !ok {
 		return g

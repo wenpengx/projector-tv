@@ -71,3 +71,40 @@ FROM titles d WHERE k.id=$2 AND d.id=$1`,
 	}
 	return nil
 }
+
+// Recat 把一部片改到另一个大类（合并键跟着改）。新大类里已经有同一部片，就并过去。
+// 返回是否发生了合并。
+func (s *Store) Recat(ctx context.Context, id int64, cat string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var n string
+	var year int
+	if err := tx.QueryRow(ctx, `SELECT norm, year FROM titles WHERE id=$1`, id).Scan(&n, &year); err != nil {
+		return false, err
+	}
+	key := MergeKey(n, cat, year)
+	keep, err := findID(ctx, tx, `SELECT id FROM titles WHERE merge_key=$1 AND id<>$2
+UNION ALL SELECT title_id FROM title_alias WHERE merge_key=$1 AND title_id<>$2 LIMIT 1`, key, id)
+	if err != nil {
+		return false, err
+	}
+	if keep > 0 {
+		if err := mergeInto(ctx, tx, id, keep); err != nil {
+			return false, err
+		}
+		_, err = tx.Exec(ctx, `UPDATE titles SET cat=$2 WHERE id=$1`, keep, cat)
+	} else {
+		if _, err = tx.Exec(ctx, `DELETE FROM title_alias WHERE merge_key=$1`, key); err == nil {
+			_, err = tx.Exec(ctx, `UPDATE titles SET cat=$2, merge_key=$3 WHERE id=$1`, id, cat, key)
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	return keep > 0, tx.Commit(ctx)
+}
