@@ -9,7 +9,7 @@ import (
 
 func TestFromVod(t *testing.T) {
 	v := cms.Vod{ID: "1", Name: "情人与黑帮", TypeName: "国产剧", Year: "2024", Pic: "//img.x/a.jpg",
-		Content: "<p>简介&nbsp;内容</p>", Score: "7.5", PlayFrom: "hym3u8", PlayURL: "第1集$https://a/1.m3u8#第2集$https://a/2.m3u8"}
+		Content: "<p>简介&nbsp;内容</p>", Score: "9", DoubanScore: "7.5", PlayFrom: "hym3u8", PlayURL: "第1集$https://a/1.m3u8#第2集$https://a/2.m3u8"}
 	e, ok := FromVod(3, v)
 	if !ok || e.Cat != norm.CatTV || e.Genre != "国产" || e.Year != 2024 || e.Episodes() != 2 || e.Poster != "https://img.x/a.jpg" || e.Desc != "简介 内容" || e.Score != 7.5 {
 		t.Fatalf("got %+v", e)

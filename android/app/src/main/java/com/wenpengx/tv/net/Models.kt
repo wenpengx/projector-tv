@@ -21,11 +21,11 @@ data class Card(
     val updated: Boolean = false,
 ) {
     /** "2024 · 美国 · 动作" 这样的一行信息。 */
-    fun meta(): String = listOfNotNull(
-        year.takeIf { it > 0 }?.toString(),
-        area.split(',', '，', '/', ' ').firstOrNull { it.isNotBlank() },
-        genre.takeIf { it.isNotBlank() },
-    ).joinToString("  ·  ")
+    fun meta(): String {
+        val a = area.split(',', '，', '/', ' ').firstOrNull { it.isNotBlank() }
+        val g = genre.takeIf { it.isNotBlank() && (a == null || !a.contains(it)) }
+        return listOfNotNull(year.takeIf { it > 0 }?.toString(), a, g).joinToString("  ·  ")
+    }
 }
 
 @Serializable

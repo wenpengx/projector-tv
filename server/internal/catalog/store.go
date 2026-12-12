@@ -57,11 +57,19 @@ func FromVod(sourceID int, v cms.Vod) (Entry, bool) {
 		return Entry{}, false
 	}
 	cat, genre := norm.Category(v.TypeName, v.Name)
+	// 很多站的 vod_score 是随机整数（大量 10/9/8 分），只信豆瓣分；有豆瓣 ID 时才退而用站内分
+	score := norm.Score(v.DoubanScore)
+	if score == 0 && v.DoubanID > 0 {
+		score = norm.Score(v.Score)
+	}
+	if score >= 10 {
+		score = 0
+	}
 	e := Entry{
 		SourceID: sourceID, VodID: v.ID, Name: strings.TrimSpace(v.Name), Cat: cat, Genre: genre,
 		Year: norm.Year(v.Year), Area: trimList(v.Area), Lang: trimList(v.Lang),
 		Director: trimList(v.Director), Actors: trimList(v.Actor), Desc: norm.Clean(v.Content),
-		Poster: strings.TrimSpace(v.Pic), Score: norm.Score(v.DoubanScore, v.Score), Remarks: strings.TrimSpace(v.Remarks),
+		Poster: strings.TrimSpace(v.Pic), Score: score, Remarks: strings.TrimSpace(v.Remarks),
 		DoubanID: v.DoubanID, Groups: groups, VodTime: norm.Time(v.Time),
 	}
 	if e.Poster != "" && strings.HasPrefix(e.Poster, "//") {

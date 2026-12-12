@@ -139,9 +139,11 @@ class PlayerActivity : AppCompatActivity() {
         val next = (1..n).map { (src + it) % n }.firstOrNull { it !in failed && eps(it).size > ep }
         val pos = if (keepPos) player.currentPosition.coerceAtLeast(0L) else 0L
         if (next == null) {
-            toast("$reason，所有源都试过了")
             player.stop()
             b.loading.visibility = View.GONE
+            b.toast.text = "$reason：${d.sources.size} 个源都试过了，暂时播不了。按 ↓ 换集，或返回看别的"
+            b.toast.visibility = View.VISIBLE
+            handler.removeCallbacks(hideToast)
             return
         }
         toast("$reason，换到 ${d.sources[next].name}")
@@ -239,6 +241,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun closePanel() {
         b.panel.visibility = View.GONE
+        b.toast.visibility = View.GONE
         b.video.requestFocus()
     }
 

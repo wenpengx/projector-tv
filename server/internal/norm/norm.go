@@ -163,6 +163,8 @@ func Category(typeName, name string) (cat, genre string) {
 	switch {
 	case has("伦理", "福利", "写真", "情色", "三级", "里番", "成人", "激情", "美女", "擦边", "性感", "倫理"):
 		cat = CatAdult
+	case has("预告", "花絮", "解说"):
+		cat = CatOther // 预告片/花絮不是正片，别混进电影
 	case has("短剧", "短劇", "爽文", "微剧"):
 		cat = CatShort
 	case has("纪录", "记录", "紀錄"):
@@ -181,10 +183,15 @@ func Category(typeName, name string) (cat, genre string) {
 		cat = CatOther
 	}
 	genre = ""
+	// "电影/动作" 这种带上级分类的写法，只取最后一段
+	if parts := strings.FieldsFunc(t, func(r rune) bool { return r == '/' || r == '／' || r == '>' }); len(parts) > 1 {
+		t = strings.TrimSpace(parts[len(parts)-1])
+	}
 	if !generic[t] && t != CatName(cat) {
 		genre = t
 		for _, suf := range []string{"电影", "片", "剧", "劇", "动漫", "综艺", "节目"} {
-			if strings.HasSuffix(genre, suf) && len([]rune(genre)) > len([]rune(suf)) {
+			// "动作片"→"动作"，但"日剧""韩剧"这种去掉后只剩一个字的保留原样
+			if strings.HasSuffix(genre, suf) && len([]rune(genre))-len([]rune(suf)) >= 2 {
 				genre = strings.TrimSuffix(genre, suf)
 				break
 			}

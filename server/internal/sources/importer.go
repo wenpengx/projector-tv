@@ -150,6 +150,7 @@ type linkRef struct {
 func extractLinks(text string) []linkRef {
 	var out []linkRef
 	seen := map[string]bool{}
+	lastName := ""
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -158,6 +159,17 @@ func extractLinks(text string) []linkRef {
 		name := ""
 		if f := strings.FieldsFunc(line, func(r rune) bool { return r == '\t' || r == ':' || r == '：' }); len(f) > 0 && !strings.Contains(f[0], "http") {
 			name = strings.TrimSpace(f[0])
+		}
+		// "官方域名: a.com b.com" 这种行，名字用上面最近一行的站名（如"虎牙资源全网首选"→"虎牙"）
+		if name != "" {
+			if i := strings.Index(name, "资源"); i > 0 {
+				name = name[:i]
+			}
+			if isGenericName(name) {
+				name = lastName
+			} else {
+				lastName = name
+			}
 		}
 		urls := urlRe.FindAllString(line, -1)
 		for _, u := range urls {
@@ -180,6 +192,16 @@ func extractLinks(text string) []linkRef {
 		}
 	}
 	return out
+}
+
+// isGenericName：只是"域名""接口"这类说明词，不是站名。
+func isGenericName(n string) bool {
+	for _, w := range []string{"域名", "接口", "地址", "网址", "官网", "解析", "教程", "交流", "群"} {
+		if strings.Contains(n, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // discover 逐个识别地址：配置 / 直播表 / 采集接口 / 网页（探测接口）。

@@ -35,6 +35,11 @@ func TestExtractLinks(t *testing.T) {
 		t.Errorf("域名: %v", domains)
 	}
 	for _, l := range links {
+		if l.domain != "" && l.name != "虎牙" {
+			t.Errorf("域名 %s 的站名应为 虎牙，得到 %q", l.domain, l.name)
+		}
+	}
+	for _, l := range links {
 		if l.url == "https://raw.liucn.cc/box/m.json" && l.name != "liucn" {
 			t.Errorf("名字: %q", l.name)
 		}

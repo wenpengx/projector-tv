@@ -15,13 +15,27 @@ class ChipAdapter(
 
     var items: List<String> = emptyList()
         private set
+    private var rv: RecyclerView? = null
+
+    /** 选中项。焦点回调里也会改它（列表可能正在布局），所以直接改可见项的状态，不走 notify。 */
     var selected = -1
         set(v) {
-            val old = field
             field = v
-            if (old in items.indices) notifyItemChanged(old)
-            if (v in items.indices) notifyItemChanged(v)
+            val list = rv ?: return
+            for (i in 0 until list.childCount) {
+                val child = list.getChildAt(i)
+                val pos = list.getChildAdapterPosition(child)
+                if (pos != RecyclerView.NO_POSITION) child.isActivated = pos == v
+            }
         }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        rv = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        if (rv === recyclerView) rv = null
+    }
 
     fun submit(list: List<String>, sel: Int = -1) {
         items = list

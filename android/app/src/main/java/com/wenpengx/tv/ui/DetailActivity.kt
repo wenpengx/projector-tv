@@ -75,8 +75,8 @@ class DetailActivity : AppCompatActivity() {
         b.placeholder.text = d.title
         b.score.text = if (d.score > 0) "★ " + String.format("%.1f", d.score) else ""
         b.score.visibility = if (d.score > 0) View.VISIBLE else View.GONE
-        b.meta.text = listOf(d.card().meta(), d.remarks, d.lang.split(',', '，', '/').firstOrNull().orEmpty().trim())
-            .filter { it.isNotBlank() }.joinToString("  ·  ")
+        val lang = d.lang.split(',', '，', '/').firstOrNull().orEmpty().trim().takeIf { !d.remarks.contains(it) }.orEmpty()
+        b.meta.text = listOf(d.card().meta(), d.remarks, lang).filter { it.isNotBlank() }.joinToString("  ·  ")
         b.people.text = listOfNotNull(
             d.director.takeIf { it.isNotBlank() }?.let { "导演  $it" },
             d.actors.takeIf { it.isNotBlank() }?.let { "主演  " + it.split(',', '，', '/', ' ').filter { s -> s.isNotBlank() }.take(6).joinToString(" / ") },
@@ -99,7 +99,8 @@ class DetailActivity : AppCompatActivity() {
             b.epArea.visibility = View.VISIBLE
             val rs = names.indices.step(50).map { s -> "${s + 1}-${minOf(s + 50, names.size)}" }
             val cur = (p?.ep ?: 0) / 50
-            if (ranges.items != rs) ranges.submit(if (rs.size > 1) rs else emptyList(), cur)
+            b.epRanges.visibility = if (rs.size > 1) View.VISIBLE else View.GONE
+            if (rs.size > 1 && ranges.items != rs) ranges.submit(rs, cur)
             showRange(cur)
         } else {
             b.epArea.visibility = View.GONE
