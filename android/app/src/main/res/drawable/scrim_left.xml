@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 背景大图上的暗化：左侧和底部更暗，保证文字清晰 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <gradient android:angle="0" android:startColor="#F20B0C10" android:centerColor="#990B0C10" android:endColor="#330B0C10" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <gradient android:angle="90" android:startColor="#FF0B0C10" android:centerColor="#800B0C10" android:endColor="#000B0C10" />
+        </shape>
+    </item>
+</layer-list>

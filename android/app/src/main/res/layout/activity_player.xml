@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000"
+    android:keepScreenOn="true">
+
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/video"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:focusable="false"
+        app:resize_mode="fit"
+        app:show_buffering="never"
+        app:surface_type="surface_view"
+        app:use_controller="false" />
+
+    <ProgressBar
+        android:id="@+id/loading"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="@color/text" />
+
+    <!-- 顶部：片名 / 集数 -->
+    <LinearLayout
+        android:id="@+id/topInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@drawable/fade_top"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/edge"
+        android:paddingTop="32dp"
+        android:paddingEnd="@dimen/edge"
+        android:paddingBottom="48dp">
+
+        <TextView
+            android:id="@+id/pTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text"
+            android:textSize="@dimen/t_title"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/pSub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/text2"
+            android:textSize="@dimen/t_body" />
+    </LinearLayout>
+
+    <!-- 底部：进度 -->
+    <LinearLayout
+        android:id="@+id/bottomInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/fade_bottom"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/edge"
+        android:paddingTop="48dp"
+        android:paddingEnd="@dimen/edge"
+        android:paddingBottom="32dp">
+
+        <ProgressBar
+            android:id="@+id/pBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:max="1000"
+            android:progressDrawable="@drawable/progress_thin" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/pTime"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@color/text"
+                android:textSize="@dimen/t_body" />
+
+            <TextView
+                android:id="@+id/pHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="按 ↓ 选集 / 换源"
+                android:textColor="@color/text3"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 底部面板：选集 / 换源 / 片头片尾 -->
+    <LinearLayout
+        android:id="@+id/panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/fade_bottom"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical"
+        android:paddingTop="56dp"
+        android:paddingBottom="28dp"
+        android:visibility="gone">
+
+        <androidx.leanback.widget.HorizontalGridView
+            android:id="@+id/panelTabs"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:clipToPadding="false"
+            android:paddingStart="44dp"
+            android:paddingEnd="@dimen/edge" />
+
+        <androidx.leanback.widget.HorizontalGridView
+            android:id="@+id/panelList"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="8dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/edge"
+            android:paddingTop="8dp"
+            android:paddingEnd="@dimen/edge" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/toast"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="32dp"
+        android:background="@drawable/toast_bg"
+        android:paddingStart="18dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/text"
+        android:textSize="@dimen/t_body"
+        android:visibility="gone" />
+</FrameLayout>

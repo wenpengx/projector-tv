@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 以电视标准 960×540dp 为基准 -->
+    <dimen name="edge">48dp</dimen>
+    <dimen name="poster_w">116dp</dimen>
+    <dimen name="poster_h">174dp</dimen>
+    <dimen name="grid_poster_w">122dp</dimen>
+    <dimen name="grid_poster_h">183dp</dimen>
+    <dimen name="gap">16dp</dimen>
+    <dimen name="radius">8dp</dimen>
+
+    <dimen name="t_hero">34sp</dimen>
+    <dimen name="t_title">24sp</dimen>
+    <dimen name="t_nav">17sp</dimen>
+    <dimen name="t_body">15sp</dimen>
+    <dimen name="t_row">16sp</dimen>
+    <dimen name="t_card">13sp</dimen>
+    <dimen name="t_small">11sp</dimen>
+</resources>

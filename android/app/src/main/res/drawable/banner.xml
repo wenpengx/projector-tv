@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 电视桌面横幅 320×180dp -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0B0C10" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#15171D" android:pathData="M0,120 L320,60 L320,180 L0,180 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#E9B44C" android:strokeWidth="6"
+        android:pathData="M160,52a38,38 0 1,1 -0.01,0z" />
+    <path android:fillColor="#F3F3F5" android:pathData="M150,71 L178,90 L150,109 Z" />
+</vector>

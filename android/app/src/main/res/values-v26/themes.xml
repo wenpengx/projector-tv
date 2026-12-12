@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 关掉系统默认的焦点高亮，焦点效果自己画 -->
+    <style name="Theme.TV" parent="Theme.TV.Base">
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+    </style>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色底（近黑偏一点蓝），只用一个强调色（暖金） -->
+    <color name="bg">#0B0C10</color>
+    <color name="bg_elev">#15171D</color>
+    <color name="card">#1C1F27</color>
+    <color name="text">#F3F3F5</color>
+    <color name="text2">#B4B7C0</color>
+    <color name="text3">#767A85</color>
+    <color name="accent">#E9B44C</color>
+    <color name="glass">#26FFFFFF</color>
+    <color name="glass_strong">#40FFFFFF</color>
+    <color name="scrim">#CC0B0C10</color>
+    <color name="transparent">#00000000</color>
+</resources>
