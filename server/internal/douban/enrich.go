@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -39,7 +40,7 @@ func (e *Enricher) init() {
 		e.urgent = make(chan int64, 64)
 		e.asked = map[int64]time.Time{}
 		if e.Interval <= 0 {
-			e.Interval = 2500 * time.Millisecond
+			e.Interval = 8 * time.Second // 快了豆瓣会限流（2.5 秒一次，十几次就 403）
 		}
 	})
 }
@@ -129,7 +130,7 @@ WHERE douban_checked_at < now() - interval '15 days' AND score = 0 AND year >= e
 		} else {
 			fails = 0
 		}
-		sleep(ctx, e.Interval)
+		sleep(ctx, e.Interval+time.Duration(rand.Int63n(int64(e.Interval/2))))
 	}
 }
 
