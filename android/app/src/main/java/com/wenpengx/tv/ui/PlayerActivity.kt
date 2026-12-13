@@ -49,7 +49,7 @@ class PlayerActivity : BaseActivity() {
     private var seekTarget = -1L
     private var lastSaved = 0L
 
-    private val tabs = ChipAdapter(onFocus = { showPanelTab(it) }, onClick = { showPanelTab(it); b.panelList.requestFocus() })
+    private val tabs = ChipAdapter(onFocus = { showPanelTab(it) }, onClick = { showPanelTab(it); b.panelList.focusWhenReady() })
     private val list = ChipAdapter(layout = R.layout.item_episode, onClick = { onPanelClick(it) })
     private var panelTab = 0
 
@@ -293,7 +293,7 @@ class PlayerActivity : BaseActivity() {
         tabs.selected = first
         showPanelTab(first)
         b.panelTabs.selectedPosition = first
-        b.panelList.post { b.panelList.requestFocus() }
+        b.panelList.focusWhenReady()
     }
 
     private fun closePanel() {

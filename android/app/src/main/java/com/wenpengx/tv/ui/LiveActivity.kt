@@ -50,7 +50,7 @@ class LiveActivity : BaseActivity() {
 
     private val groupAdapter = ChipAdapter(
         onFocus = { i -> handler.removeCallbacks(groupRunnable); pendingGroup = i; handler.postDelayed(groupRunnable, 150) },
-        onClick = { i -> showGroup(i); b.channels.requestFocus() },
+        onClick = { i -> showGroup(i); b.channels.focusWhenReady() },
     )
     private var pendingGroup = 0
     private val groupRunnable = Runnable { showGroup(pendingGroup) }
@@ -104,7 +104,7 @@ class LiveActivity : BaseActivity() {
                 showGroup(gi)
                 val ci = groups[gi].channels.indexOfFirst { it.name == last }.coerceAtLeast(0)
                 b.channels.selectedPosition = ci
-                b.channels.requestFocus()
+                b.channels.focusWhenReady()
                 playChannel(groups[gi].channels[ci])
             }.onFailure {
                 b.status.text = friendlyError(it)
@@ -252,7 +252,7 @@ class LiveActivity : BaseActivity() {
             showGroup(gi)
             b.channels.selectedPosition = groups.getOrNull(gi)?.channels?.indexOf(p)?.coerceAtLeast(0) ?: 0
         }
-        b.channels.requestFocus()
+        b.channels.focusWhenReady()
         updateInfo()
     }
 

@@ -21,7 +21,7 @@ class DetailActivity : BaseActivity() {
     private var detail: Detail? = null
     private val id get() = intent.getLongExtra("id", 0)
 
-    private val ranges = ChipAdapter(onFocus = { i -> showRange(i) }, onClick = { i -> showRange(i); b.episodes.requestFocus() })
+    private val ranges = ChipAdapter(onFocus = { i -> showRange(i) }, onClick = { i -> showRange(i); b.episodes.focusWhenReady() })
     private val eps = ChipAdapter(layout = R.layout.item_episode, onClick = { i -> play(rangeStart + i) })
     private var rangeStart = 0
     private val seasons = ChipAdapter(onClick = { i -> openSeason(i) })
@@ -123,7 +123,7 @@ class DetailActivity : BaseActivity() {
         if (seasons.items != labels) seasons.submit(labels, cur)
         if (first && intent.getBooleanExtra("fromSeason", false)) {
             b.seasons.selectedPosition = maxOf(cur, 0)
-            b.seasons.requestFocus()
+            b.seasons.focusWhenReady()
         }
     }
 

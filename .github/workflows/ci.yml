@@ -120,8 +120,9 @@ jobs:
       - name: 构建 App
         run: ./构建.sh app && ls -l dist && cat dist/app/latest.json
 
-  # 不同安卓版本、不同分辨率/密度的电视模拟器：装演示版，用遥控器按键走一遍，截图
+  # 不同安卓版本、不同分辨率/密度的模拟器：装演示版，用遥控器按键走一遍，截图
   #   5.0 + 720p 低密度（老投影）、8.0 + 1080p（极米 Z6）、11 + 1080p 高密度（新投影）
+  #   安卓 5.0 的电视版系统镜像和新模拟器不兼容（缺内核文件），用普通版镜像 + 电视屏幕尺寸，同样只用遥控器按键
   screens:
     needs: android
     runs-on: ubuntu-latest
@@ -130,12 +131,15 @@ jobs:
       matrix:
         include:
           - api: 21
+            target: default
             profile: tv_720p
             density: "160"
           - api: 26
+            target: android-tv
             profile: tv_1080p
             density: ""
           - api: 30
+            target: android-tv
             profile: tv_1080p
             density: "240"
     steps:
@@ -152,7 +156,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: android-tv
+          target: ${{ matrix.target }}
           arch: x86
           profile: ${{ matrix.profile }}
           disable-animations: false
