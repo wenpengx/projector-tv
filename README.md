@@ -131,13 +131,13 @@ CN_MIRROR=1 DOCKER_MIRROR=docker.m.daocloud.io ./构建.sh app https://服务器
 
 每次推送，CI 都会在三个电视模拟器上用遥控器按键走一遍全部页面并截图：
 
-- 安卓 5.1：720p，低密度 160dpi，模拟老投影（用的是普通版系统镜像加电视屏幕尺寸，因为谷歌的老电视版镜像在新模拟器上开不了机）；
+- 安卓 5.0：720p，低密度 160dpi，模拟老投影（用的是普通版系统镜像加电视屏幕尺寸，因为谷歌的老电视版镜像在新模拟器上开不了机）；
 - 安卓 8.0：1080p，和极米 New Z6 一样；
 - 安卓 11：1080p，高密度 240dpi，模拟新投影。
 
 构建时还会检查代码有没有用到安卓 5.0 没有的系统接口，用到了就让构建失败，免得装到老投影上闪退。
 
-模拟器选 5.1 而不是 5.0：5.0 模拟器自带的软件解码器只能解最基础的 H.264，片源都播不了。真投影用的是硬件解码，不受这个影响。
+安卓 5.0 那台模拟器里视频放不出来：5.x 模拟器自带的软件解码器只支持最基础的 H.264（Baseline），片源多是 High。真投影用的是硬件解码，不受这个影响，所以这一项查的是界面、焦点和遥控器操作，播放由 8.0 和 11 两台检查。
 
 ## 在投影上安装和更新
 
@@ -212,7 +212,7 @@ CN_MIRROR=1 DOCKER_MIRROR=docker.m.daocloud.io ./构建.sh app https://服务器
 - **server**：`go vet`、`go test`（连真实的 PostgreSQL），打出服务器安装包 `tv-server-bundle`。
 - **android**：检查有没有用到老安卓没有的接口，用固定签名打出 `app.apk` 和 `latest.json`（产物名 `app`），以及演示版 `app-demo`。
 - **docker-build**：用 `构建.sh` 按别人在自己电脑上的方式构建一遍（服务器 amd64 和 arm64，加上 App），确保这条路一直能用。
-- **screens**：在安卓 5.1、8.0、11 三个电视模拟器里，用遥控器按键走一遍各个页面。截图在产物 `screens-api22`、`screens-api26`、`screens-api30` 里，脚本是 `android/ci/screens.sh`。
+- **screens**：在安卓 5.0、8.0、11 三个电视模拟器里，用遥控器按键走一遍各个页面。截图在产物 `screens-api21`、`screens-api26`、`screens-api30` 里，脚本是 `android/ci/screens.sh`。
   - 演示版不连服务器，用 `android/app/src/demo/assets/demo/` 里打包好的真实接口数据。
 
 部署服务器：
