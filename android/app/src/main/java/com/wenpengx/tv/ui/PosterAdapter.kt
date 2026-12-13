@@ -3,6 +3,7 @@ package com.wenpengx.tv.ui
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.wenpengx.tv.R
 import com.wenpengx.tv.databinding.ItemPosterBinding
@@ -45,7 +46,7 @@ class PosterAdapter(
         b.root.setOnFocusChangeListener { v, has ->
             val s = if (has) 1.1f else 1f
             v.animate().scaleX(s).scaleY(s).translationZ(if (has) 12f else 0f).setDuration(150).start()
-            b.title.setTextColor(v.context.getColor(if (has) R.color.text else R.color.text2))
+            b.title.setTextColor(ContextCompat.getColor(v.context, if (has) R.color.text else R.color.text2))
             val pos = vh.bindingAdapterPosition
             if (has && pos != RecyclerView.NO_POSITION) onFocus(items[pos], pos)
         }
