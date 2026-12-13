@@ -15,3 +15,5 @@ android/local.properties
 .idea/
 /截图/
 /新资源/
+/dist/
+/.cache/

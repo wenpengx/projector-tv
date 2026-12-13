@@ -82,7 +82,8 @@ jobs:
           name: keystore
           path: android/app/release.keystore
       - name: Build
-        run: gradle --no-daemon --stacktrace assembleRelease assembleDemo
+        # lintRelease：查有没有用到老安卓（最低 5.0）没有的接口，有就失败
+        run: gradle --no-daemon --stacktrace lintRelease assembleRelease assembleDemo
       - name: Package
         run: |
           mkdir -p out
@@ -107,10 +108,36 @@ jobs:
           name: app-demo
           path: android/out/app-demo.apk
 
-  # 安卓 8.0 电视模拟器：装演示版，用遥控器按键走一遍，截图
+  # 别人在自己电脑上用 Docker 构建的那条路：./构建.sh 服务器 / app
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建服务器
+        run: ./构建.sh 服务器 amd64 && ls -l dist/server
+      - name: 构建服务器（arm64）
+        run: ./构建.sh 服务器 arm64 && file dist/server/tv-server
+      - name: 构建 App
+        run: ./构建.sh app && ls -l dist && cat dist/app/latest.json
+
+  # 不同安卓版本、不同分辨率/密度的电视模拟器：装演示版，用遥控器按键走一遍，截图
+  #   5.0 + 720p 低密度（老投影）、8.0 + 1080p（极米 Z6）、11 + 1080p 高密度（新投影）
   screens:
     needs: android
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 21
+            profile: tv_720p
+            density: "160"
+          - api: 26
+            profile: tv_1080p
+            density: ""
+          - api: 30
+            profile: tv_1080p
+            density: "240"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -124,15 +151,15 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 26
+          api-level: ${{ matrix.api }}
           target: android-tv
           arch: x86
-          profile: tv_1080p
+          profile: ${{ matrix.profile }}
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash android/ci/screens.sh apk/app-demo.apk shots
+          script: DENSITY="${{ matrix.density }}" bash android/ci/screens.sh apk/app-demo.apk shots
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screens
+          name: screens-api${{ matrix.api }}
           path: shots/

@@ -13,10 +13,10 @@ android {
 
     defaultConfig {
         applicationId = "com.wenpengx.tv"
-        minSdk = 24
+        minSdk = 21 // 安卓 5.0 起都能装（老投影多是 5.1 / 6.0 / 7.1 / 9）
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
         buildConfigField("String", "SERVER_PIN", "\"$serverPin\"")
         buildConfigField("boolean", "DEMO", "false")
@@ -60,6 +60,12 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    // 只查「用了老安卓没有的接口」这一类问题，查到就让构建失败，免得装到老投影上闪退
+    lint {
+        checkOnly += setOf("NewApi", "InlinedApi")
+        abortOnError = true
+        checkReleaseBuilds = false
     }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")

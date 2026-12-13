@@ -10,7 +10,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.GridLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.leanback.widget.BaseGridView
 import androidx.lifecycle.lifecycleScope
 import com.wenpengx.tv.App
@@ -26,7 +25,7 @@ import kotlinx.coroutines.launch
  * 搜索：左边一块遥控器键盘（字母、数字、删除、清空），输片名首字母或全拼；
  * 右边边输边出结果，没输入时显示热门。结果按确认进详情。
  */
-class SearchActivity : AppCompatActivity() {
+class SearchActivity : BaseActivity() {
     private lateinit var b: ActivitySearchBinding
     private val handler = Handler(Looper.getMainLooper())
     private var q = ""

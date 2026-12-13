@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -17,6 +16,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
  * 一条线路打不开或卡住 12 秒，自动换下一条；都不行就提示换台。记住上次看的台。
  */
 @OptIn(UnstableApi::class)
-class LiveActivity : AppCompatActivity() {
+class LiveActivity : BaseActivity() {
     private lateinit var b: ActivityLiveBinding
     private lateinit var player: ExoPlayer
     private val handler = Handler(Looper.getMainLooper())
@@ -66,7 +66,9 @@ class LiveActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val http = OkHttpDataSource.Factory(App.instance.net.callFactory).setUserAgent(LineTester.UA)
-        player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
+        // 投影芯片的硬解码器有时打不开某些流：允许自动换用其他解码器
+        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        player = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
         player.addListener(listener)
         b.preview.player = player
 

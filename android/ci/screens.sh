@@ -8,6 +8,11 @@ n=0
 shot() { n=$((n + 1)); sleep "${2:-3}"; adb exec-out screencap -p > "$OUT/$(printf %02d $n)-$1.png"; echo "截图 $n $1"; }
 key() { for k in "$@"; do adb shell input keyevent "$k"; sleep 0.6; done; }
 
+adb shell getprop ro.build.version.release | tr -d '\r' | sed 's/^/安卓 /'
+adb shell wm size
+# 模拟不同密度的投影（比如 720p 却报 160dpi）：界面应该和 1080p 看起来一样大
+if [ -n "${DENSITY:-}" ]; then adb shell wm density "$DENSITY"; sleep 3; fi
+adb shell wm density
 adb install -r "$APK"
 adb shell am start -n $PKG/com.wenpengx.tv.ui.MainActivity
 shot movie-launch 15

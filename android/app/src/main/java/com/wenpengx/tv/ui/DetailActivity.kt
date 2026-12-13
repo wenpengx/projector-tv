@@ -3,7 +3,6 @@ package com.wenpengx.tv.ui
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.wenpengx.tv.App
 import com.wenpengx.tv.R
@@ -17,7 +16,7 @@ object Session {
 }
 
 /** 详情：左海报，右边片名 + 一行信息 + 三行简介，两个按钮；下方一横排选集（每 50 集一段）。 */
-class DetailActivity : AppCompatActivity() {
+class DetailActivity : BaseActivity() {
     private lateinit var b: ActivityDetailBinding
     private var detail: Detail? = null
     private val id get() = intent.getLongExtra("id", 0)

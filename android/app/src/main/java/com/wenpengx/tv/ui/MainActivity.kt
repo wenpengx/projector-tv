@@ -11,7 +11,6 @@ import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.wenpengx.tv.App
@@ -25,7 +24,7 @@ import com.wenpengx.tv.update.Updater
  * 主界面：顶部一行分类（焦点停留即切换），下面是该分类的海报墙；整屏背景跟随焦点所在的影片。
  * 从内容区往上回到顶栏时，焦点总是回到当前分类上，不会误切到别的分类。
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : BaseActivity() {
     private lateinit var b: ActivityMainBinding
     private val handler = Handler(Looper.getMainLooper())
     private val tabViews = mutableListOf<TextView>()

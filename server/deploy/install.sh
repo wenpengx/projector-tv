@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# 投影影视片库服务器：一键安装 / 升级（Ubuntu 22.04 / 24.04）。
-# 用法：把 CI 产出的 tv-server-bundle 解压到服务器上，在解压出的目录里执行：
-#   sudo bash install.sh
-# 再次运行就是升级：只替换程序并重启，数据库和配置不动。
+# 光影片库服务器：一键安装 / 升级（Ubuntu 22.04 / 24.04、Debian 12，需要 systemd）。
+# 用法：把服务器安装包（CI 的 tv-server-bundle，或本机 ./构建.sh 服务器 打出的 dist/server）拷到服务器上，
+# 在那个目录里执行：
+#   sudo bash install.sh                         自动查公网 IP（腾讯云），查不到会问你
+#   sudo PUBLIC_IP=192.168.1.10 bash install.sh  指定地址：公网 IP、局域网 IP 或域名都行
+# 再次运行就是升级：只替换程序并重启，数据库、配置和证书都不动。
 set -euo pipefail
 cd "$(dirname "$0")"
 export LC_ALL=C.UTF-8
@@ -31,12 +33,15 @@ chown -R projectortv:projectortv "$DATA"
 chown postgres:postgres /var/backups/projector-tv
 chmod 700 /var/backups/projector-tv
 
-say "3/6 公网 IP"
+say "3/6 服务器地址"
 IP="${PUBLIC_IP:-}"
 if [[ -z "$IP" && -f "$ENV_FILE" ]]; then IP=$(sed -n 's|^PUBLIC_URL=https://||p' "$ENV_FILE"); fi
 if [[ -z "$IP" ]]; then IP=$(curl -s -m 3 http://metadata.tencentyun.com/latest/meta-data/public-ipv4 || true); fi
-if [[ -z "$IP" ]]; then read -rp "没自动查到，请输入服务器公网 IP: " IP; fi
-echo "公网 IP：$IP"
+if [[ -z "$IP" ]]; then read -rp "没自动查到，请输入投影能连到的服务器地址（公网 IP、局域网 IP 或域名）: " IP; fi
+IP=${IP#https://}
+IP=${IP%%/*}
+echo "服务器地址：$IP"
+if [[ $IP =~ ^[0-9.]+$ || $IP == *:* ]]; then SAN="IP:$IP"; else SAN="DNS:$IP"; fi
 
 if [[ ! -f "$ENV_FILE" ]]; then
   say "4/6 建数据库和配置（随机密码与 App 密钥，只写在 $ENV_FILE）"
@@ -77,7 +82,7 @@ sudo -u postgres psql -q -d tv -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;" || e
 say "5/6 HTTPS 自签证书"
 if [[ ! -f "$TLS/server.crt" ]]; then
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-    -days 3650 -subj "/CN=$IP" -addext "subjectAltName=IP:$IP" \
+    -days 3650 -subj "/CN=$IP" -addext "subjectAltName=$SAN" \
     -keyout "$TLS/server.key" -out "$TLS/server.crt" 2>/dev/null
   echo "已生成 10 年有效的证书"
 fi
@@ -101,6 +106,12 @@ if systemctl is-active --quiet projector-tv; then
   echo "服务已启动：https://$IP/api/health"
   curl -sk "https://127.0.0.1/api/health" || true
   echo
+  echo
+  echo "下一步："
+  echo "  1. 在自己电脑的项目目录里打连这台服务器的 App："
+  echo "       ./构建.sh app https://$IP sha256/$PIN"
+  echo "  2. 导入资源：TV_SERVER=你的用户名@$IP ./加资源.sh"
+  echo "  3. 投影第一次打开要配对码：sudo /opt/projector-tv/tv.sh pair"
 else
   echo "服务没起来，看日志：journalctl -u projector-tv -n 50" >&2
   exit 1

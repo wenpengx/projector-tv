@@ -6,7 +6,6 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import androidx.annotation.OptIn
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -15,6 +14,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.wenpengx.tv.App
@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * 报错、卡住 10 秒、或 3 分钟内卡顿 3 次就换下一条线路（按测速排序）；每 10 秒回存进度。
  */
 @OptIn(UnstableApi::class)
-class PlayerActivity : AppCompatActivity() {
+class PlayerActivity : BaseActivity() {
     private lateinit var b: ActivityPlayerBinding
     private lateinit var player: ExoPlayer
     private lateinit var d: Detail
@@ -73,7 +73,7 @@ class PlayerActivity : AppCompatActivity() {
             .setBufferDurationsMs(30_000, 120_000, 1_500, 3_000)
             .setTargetBufferBytes(64 * 1024 * 1024)
             .build()
-        player = ExoPlayer.Builder(this)
+        player = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .setLoadControl(load)
             .setSeekBackIncrementMs(10_000)

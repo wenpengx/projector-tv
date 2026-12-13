@@ -73,7 +73,7 @@ object Updater {
     }
 
     private suspend fun fetch(activity: Activity, rel: AppRelease): File = withContext(Dispatchers.IO) {
-        val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
+        val dir = updateDir(activity)
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "guangying-${rel.versionCode}.apk")
         val req = Request.Builder().url(App.instance.api.apkUrl()).build()
@@ -97,7 +97,21 @@ object Updater {
                 throw IllegalStateException("文件校验不一致")
             }
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) file.setReadable(true, false) // 安卓 5/6 的安装器直接读文件
         file
+    }
+
+    /**
+     * 安卓 7 及以上：放在缓存目录，用 FileProvider 交给安装器。
+     * 安卓 5/6 的安装器只认 file:// 地址，要放在它读得到的地方（外部存储，没有就用内部目录并设为可读）。
+     */
+    private fun updateDir(activity: Activity): File {
+        val root = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) activity.cacheDir
+        else activity.externalCacheDir ?: activity.filesDir.also { it.setExecutable(true, false) }
+        return File(root, "updates").apply {
+            mkdirs()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) setExecutable(true, false)
+        }
     }
 
     private fun install(activity: Activity, file: File) {
@@ -116,7 +130,11 @@ object Updater {
             return
         }
         try {
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
+            val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
+            } else {
+                Uri.fromFile(file)
+            }
             val intent = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

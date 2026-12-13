@@ -12,15 +12,20 @@
 #   ./加资源.sh https://网址 ...     直接导入网址（可以一次写多个）
 #   ./加资源.sh 报告                 看最近一次导入/每日更新的报告
 #
+# 用的是别的服务器：TV_SERVER=用户@服务器地址 ./加资源.sh（要能 ssh 登录、能 sudo），
+# 需要指定 ssh 密钥时再加 TV_SSH_KEY=密钥路径。
+#
 # 服务器会自动去重、逐个验证能不能播，能用的才加进片库/直播；结束后打印报告。
 # 导入大清单可能要几十分钟；中途关掉这个窗口不影响服务器继续导入，之后用「./加资源.sh 报告」看结果。
 set -euo pipefail
 cd "$(dirname "$0")"
 
-SERVER=ubuntu@119.29.146.79
-KEY=/home/old/健身app/.fitness-deploy/id_ed25519
-SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 "$SERVER")
-SCP=(scp -q -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes)
+SERVER=${TV_SERVER:-ubuntu@119.29.146.79}
+KEY=${TV_SSH_KEY:-/home/old/健身app/.fitness-deploy/id_ed25519}
+KEYOPT=()
+[ -f "$KEY" ] && KEYOPT=(-i "$KEY" -o IdentitiesOnly=yes)
+SSH=(ssh ${KEYOPT[@]+"${KEYOPT[@]}"} -o BatchMode=yes -o ConnectTimeout=10 "$SERVER")
+SCP=(scp -q ${KEYOPT[@]+"${KEYOPT[@]}"} -o BatchMode=yes)
 
 if [ "${1:-}" = "报告" ]; then
   "${SSH[@]}" 'sudo -n /opt/projector-tv/tv.sh report 2>/dev/null'

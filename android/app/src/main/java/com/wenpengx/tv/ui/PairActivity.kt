@@ -7,7 +7,6 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.widget.GridLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.wenpengx.tv.App
 import com.wenpengx.tv.R
@@ -16,7 +15,7 @@ import com.wenpengx.tv.net.ApiException
 import kotlinx.coroutines.launch
 
 /** 第一次打开：输入服务器上 `tv.sh pair` 打出的 6 位配对码。遥控器数字键或屏幕键盘都行。 */
-class PairActivity : AppCompatActivity() {
+class PairActivity : BaseActivity() {
     private lateinit var b: ActivityPairBinding
     private val code = StringBuilder()
     private var busy = false
