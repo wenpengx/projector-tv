@@ -47,6 +47,14 @@ func TestKey(t *testing.T) {
 	}
 }
 
+func TestCleanName(t *testing.T) {
+	for in, want := range map[string]string{"Hebei TV (2160p)": "Hebei TV", "Baicheng TV [Geo-blocked]": "Baicheng TV", "湖南卫视": "湖南卫视", "(1080p)": "(1080p)"} {
+		if got := CleanName(in); got != want {
+			t.Errorf("CleanName(%q)=%q 想要 %q", in, got, want)
+		}
+	}
+}
+
 func TestClassify(t *testing.T) {
 	cases := []struct {
 		name, orig, want string

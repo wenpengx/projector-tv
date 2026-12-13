@@ -120,15 +120,15 @@ func (im *Importer) RefreshLive(ctx context.Context, rep *Report) error {
 				if !keep {
 					continue // 不是电视台（轮播剧、春晚回放、音乐、赛事临时流……）
 				}
-				m = &merged{key: k, grp: grp, name: strings.TrimSpace(c.Name), logo: c.Logo, seen: map[string]bool{}, order: len(order)}
+				m = &merged{key: k, grp: grp, name: livelist.CleanName(c.Name), logo: c.Logo, seen: map[string]bool{}, order: len(order)}
 				byKey[k] = m
 				order = append(order, m)
 			}
 			if m.logo == "" {
 				m.logo = c.Logo
 			}
-			if len([]rune(c.Name)) < len([]rune(m.name)) && c.Name != "" {
-				m.name = strings.TrimSpace(c.Name)
+			if cn := livelist.CleanName(c.Name); len([]rune(cn)) < len([]rune(m.name)) && cn != "" {
+				m.name = cn
 			}
 			for _, u := range c.URLs {
 				if !m.seen[u] && len(m.urls) < 48 { // 先多收，试过之后每台只留能播的

@@ -233,6 +233,17 @@ func Classify(name, orig string) (group string, ok bool) {
 	return "其他", true
 }
 
+var tagRe = regexp.MustCompile(`\s*[\(\[（【][^\)\]）】]*[\)\]）】]`)
+
+// CleanName 去掉名字里的「(1080p)」「[Geo-blocked]」「[Not 24/7]」这类标注，只留台名。
+func CleanName(name string) string {
+	s := strings.TrimSpace(tagRe.ReplaceAllString(name, ""))
+	if s == "" {
+		return strings.TrimSpace(name)
+	}
+	return s
+}
+
 // stationWords 是「其他」组里电视台名字常带的字眼，没有这些字的多半是轮播剧。
 var stationWords = []string{"台", "频道", "TV", "新闻", "财经", "体育", "纪实", "少儿", "卡通", "卡酷", "炫动", "金鹰", "嘉佳",
 	"教育", "综合", "影院", "影视", "文化", "科教", "生活", "农业", "购物", "都市", "公共", "经济", "法治", "国际", "CHC", "CETV", "第一"}
