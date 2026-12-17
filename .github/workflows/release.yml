@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Build server bundles
+        working-directory: server
+        run: |
+          go vet ./...
+          for arch in amd64 arm64; do
+            rm -rf bin/server
+            mkdir -p bin/server
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o bin/server/tv-server ./cmd/tv-server
+            cp deploy/*.sh deploy/projector-tv.service bin/server/
+            chmod +x bin/server/*.sh bin/server/tv-server
+            tar -C bin -czf "bin/tv-server-$arch.tar.gz" server
+          done
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            server/bin/tv-server-amd64.tar.gz \
+            server/bin/tv-server-arm64.tar.gz \
+            --title "光影 ${GITHUB_REF_NAME}" \
+            --notes "服务端安装包（amd64 / arm64），解压后在 server 目录运行 sudo bash install.sh 即可安装或升级。"
