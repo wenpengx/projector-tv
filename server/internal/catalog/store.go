@@ -52,11 +52,20 @@ func (e Entry) Episodes() int {
 
 // FromVod 把采集站的一条转成 Entry；没有能直接播的地址时返回 false。
 func FromVod(sourceID int, v cms.Vod) (Entry, bool) {
+	return FromVodSite(sourceID, false, v)
+}
+
+// FromVodSite 把采集站的一条转成 Entry；adultSite 为 true 时强制归入 adult 分类。
+func FromVodSite(sourceID int, adultSite bool, v cms.Vod) (Entry, bool) {
 	groups, _ := cms.ParsePlay(v.PlayFrom, v.PlayURL)
 	if len(groups) == 0 {
 		return Entry{}, false
 	}
 	cat, genre := norm.Category(v.TypeName, v.Name)
+	if adultSite {
+		cat = norm.CatAdult
+		genre = norm.AdultGenre(v.TypeName)
+	}
 	// 很多站的 vod_score 是随机整数（大量 10/9/8 分），只信豆瓣分
 	score := norm.Score(v.DoubanScore)
 	if score >= 10 {

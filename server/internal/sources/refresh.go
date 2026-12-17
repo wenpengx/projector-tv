@@ -317,12 +317,12 @@ func (im *Importer) Daily(ctx context.Context, cr *catalog.Crawler) *Report {
 	rep := newReport("每日刷新")
 	im.RefreshSubscriptions(ctx, rep)
 
-	rows, err := im.Pool.Query(ctx, `SELECT id, name, url, format, page_count, crawl_page FROM sources WHERE kind='cms' AND status='ok' AND enabled AND full_done ORDER BY id`)
+	rows, err := im.Pool.Query(ctx, `SELECT id, name, url, format, page_count, crawl_page, adult FROM sources WHERE kind='cms' AND status='ok' AND enabled AND full_done ORDER BY id`)
 	if err == nil {
 		var list []catalog.Source
 		for rows.Next() {
 			var s catalog.Source
-			if rows.Scan(&s.ID, &s.Name, &s.URL, &s.Format, &s.PageCount, &s.CrawlPage) == nil {
+			if rows.Scan(&s.ID, &s.Name, &s.URL, &s.Format, &s.PageCount, &s.CrawlPage, &s.Adult) == nil {
 				list = append(list, s)
 			}
 		}

@@ -41,6 +41,11 @@ class App : Application() {
         get() = prefs.getBoolean("adFilter", true)
         set(v) = prefs.edit().putBoolean("adFilter", v).apply()
 
+    /** 18禁内容开关，默认关。 */
+    var adultMode: Boolean
+        get() = prefs.getBoolean("adultMode", false)
+        set(v) = prefs.edit().putBoolean("adultMode", v).apply()
+
     companion object {
         lateinit var instance: App
             private set

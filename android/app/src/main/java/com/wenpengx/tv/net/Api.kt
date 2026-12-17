@@ -22,6 +22,7 @@ class Api(private val net: Net, private val app: App) {
     private fun request(path: String): Request.Builder {
         val b = Request.Builder().url(base + path)
         app.token?.let { b.header("X-Device-Token", it) }
+        if (app.adultMode) b.header("X-Adult", "1")
         return b
     }
 

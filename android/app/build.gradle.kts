@@ -15,8 +15,8 @@ android {
         applicationId = "com.wenpengx.tv"
         minSdk = 21 // 安卓 5.0 起都能装（老投影多是 5.1 / 6.0 / 7.1 / 9）
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.4.1"
+        versionCode = 6
+        versionName = "0.5.0"
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
         buildConfigField("String", "SERVER_PIN", "\"$serverPin\"")
         buildConfigField("boolean", "DEMO", "false")
@@ -24,7 +24,7 @@ android {
     }
 
     signingConfigs {
-        // 固定签名：以后的版本可以直接覆盖安装。私有仓库、自用 App，口令直接写在这里。
+        // 固定签名：以后的版本可以直接覆盖安装。自己打包时建议替换成自己的 keystore。
         create("fixed") {
             storeFile = file("release.keystore")
             storePassword = "projector-tv"

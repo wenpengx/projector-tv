@@ -85,3 +85,24 @@ func TestTimeYear(t *testing.T) {
 		t.Fatal("time/year")
 	}
 }
+
+func TestIsAdultSite(t *testing.T) {
+	xj := []string{"国产自拍", "日韩AV", "欧美精品", "动漫专栏", "SM调教", "中文字幕", "其他"}
+	if !IsAdultSite(xj) {
+		t.Error("xjzy should be detected as adult site")
+	}
+	souav := []string{"中文传媒", "国产", "欧美AV", "日本AV", "传媒-麻豆传媒", "国产-自拍", "动漫"}
+	if !IsAdultSite(souav) {
+		t.Error("souav should be detected as adult site")
+	}
+	lz := []string{"电影片", "连续剧", "动作片", "喜剧片", "国产剧", "大陆综艺", "国产动漫", "伦理片"}
+	if IsAdultSite(lz) {
+		t.Error("lzzy should NOT be detected as adult site")
+	}
+	if g := AdultGenre("传媒-麻豆传媒"); g != "麻豆传媒" {
+		t.Errorf("AdultGenre=%q want 麻豆传媒", g)
+	}
+	if g := AdultGenre("其他"); g != "" {
+		t.Errorf("AdultGenre(其他)=%q want empty", g)
+	}
+}

@@ -39,8 +39,21 @@ class MineFragment : Fragment() {
             itemAlignmentOffsetPercent = 0f
             setHasFixedSize(true)
         }
+        updateAdultToggle()
+        b.adultToggle.setOnClickListener {
+            App.instance.adultMode = !App.instance.adultMode
+            updateAdultToggle()
+            (activity as? MainActivity)?.refreshAdultTab()
+            load()
+        }
         b.update.text = "检查更新 · v${BuildConfig.VERSION_NAME}"
         b.update.setOnClickListener { activity?.let { Updater.check(it, viewLifecycleOwner.lifecycleScope, quiet = false) } }
+    }
+
+    private fun updateAdultToggle() {
+        val on = App.instance.adultMode
+        b.adultToggle.text = if (on) "18禁：开" else "18禁：关"
+        b.adultToggle.isActivated = on
     }
 
     override fun onResume() {

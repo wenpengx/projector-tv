@@ -17,6 +17,12 @@ class DemoInterceptor(private val context: Context) : Interceptor {
         val req = chain.request()
         val url = req.url
         if (!url.encodedPath.startsWith("/api/")) return chain.proceed(req)
+        if (req.header("X-Adult") != "1" && url.queryParameter("cat") == "adult") {
+            return Response.Builder()
+                .request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"items":[],"genres":[]}""".toResponseBody("application/json".toMediaType()))
+                .build()
+        }
         val parts = mutableListOf(url.encodedPath.removePrefix("/api/").trim('/').replace('/', '_'))
         for (k in listOf("cat", "genre", "page", "q")) url.queryParameter(k)?.takeIf { it.isNotEmpty() }?.let { parts += it }
         val candidates = listOf(parts.joinToString("_"), parts.first())

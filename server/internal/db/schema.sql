@@ -199,4 +199,7 @@ CREATE TABLE IF NOT EXISTS crashes (
 );
 
 -- 详情页找同系列各季（norm 前缀匹配）
-CREATE INDEX IF NOT EXISTS titles_norm_prefix ON titles (cat, norm text_pattern_ops)
+CREATE INDEX IF NOT EXISTS titles_norm_prefix ON titles (cat, norm text_pattern_ops);
+
+-- 站点是否为成人/18+ 专用站（为 true 时该站全部影片归入 adult 分类）
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS adult boolean NOT NULL DEFAULT false

@@ -20,6 +20,7 @@ type Source struct {
 	Format    string
 	PageCount int
 	CrawlPage int
+	Adult     bool
 }
 
 // Client 返回该站的采集客户端。
@@ -64,7 +65,7 @@ func (c *Crawler) Run(ctx context.Context) {
 }
 
 func (c *Crawler) startPending(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `SELECT id, name, url, format, page_count, crawl_page FROM sources
+	rows, err := c.Pool.Query(ctx, `SELECT id, name, url, format, page_count, crawl_page, adult FROM sources
 WHERE kind='cms' AND status='ok' AND enabled AND NOT full_done ORDER BY latency_ms`)
 	if err != nil {
 		log.Printf("采集: 查站点失败: %v", err)
@@ -73,7 +74,7 @@ WHERE kind='cms' AND status='ok' AND enabled AND NOT full_done ORDER BY latency_
 	var list []Source
 	for rows.Next() {
 		var s Source
-		if err := rows.Scan(&s.ID, &s.Name, &s.URL, &s.Format, &s.PageCount, &s.CrawlPage); err == nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.URL, &s.Format, &s.PageCount, &s.CrawlPage, &s.Adult); err == nil {
 			list = append(list, s)
 		}
 	}
@@ -125,7 +126,7 @@ func (c *Crawler) full(ctx context.Context, s Source) {
 		}
 		entries := make([]Entry, 0, len(p.List))
 		for _, v := range p.List {
-			if e, ok := FromVod(s.ID, v); ok {
+			if e, ok := FromVodSite(s.ID, s.Adult, v); ok {
 				entries = append(entries, e)
 			}
 		}
@@ -163,7 +164,7 @@ func (c *Crawler) Incremental(ctx context.Context, s Source, hours int) (int, er
 			if t := norm.Time(v.Time); t.IsZero() || t.After(cutoff) {
 				allOld = false
 			}
-			if e, ok := FromVod(s.ID, v); ok {
+			if e, ok := FromVodSite(s.ID, s.Adult, v); ok {
 				entries = append(entries, e)
 			}
 		}
@@ -184,7 +185,7 @@ func (c *Crawler) Incremental(ctx context.Context, s Source, hours int) (int, er
 
 // RefreshTitle 实时去各站重新取一部片的播放地址（全部线路都播不了时用）。
 func (c *Crawler) RefreshTitle(ctx context.Context, titleID int64) (int, error) {
-	rows, err := c.Pool.Query(ctx, `SELECT s.id, s.name, s.url, s.format, ts.vod_id FROM title_sources ts JOIN sources s ON s.id = ts.source_id
+	rows, err := c.Pool.Query(ctx, `SELECT s.id, s.name, s.url, s.format, s.adult, ts.vod_id FROM title_sources ts JOIN sources s ON s.id = ts.source_id
 WHERE ts.title_id=$1 AND s.kind='cms'`, titleID)
 	if err != nil {
 		return 0, err
@@ -196,7 +197,7 @@ WHERE ts.title_id=$1 AND s.kind='cms'`, titleID)
 	var items []item
 	for rows.Next() {
 		var it item
-		if err := rows.Scan(&it.s.ID, &it.s.Name, &it.s.URL, &it.s.Format, &it.id); err == nil {
+		if err := rows.Scan(&it.s.ID, &it.s.Name, &it.s.URL, &it.s.Format, &it.s.Adult, &it.id); err == nil {
 			items = append(items, it)
 		}
 	}
@@ -211,7 +212,7 @@ WHERE ts.title_id=$1 AND s.kind='cms'`, titleID)
 		}
 		var entries []Entry
 		for _, v := range p.List {
-			if e, ok := FromVod(it.s.ID, v); ok {
+			if e, ok := FromVodSite(it.s.ID, it.s.Adult, v); ok {
 				entries = append(entries, e)
 			}
 		}

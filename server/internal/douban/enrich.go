@@ -89,19 +89,19 @@ func (e *Enricher) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		if time.Since(lastRecheck) > 24*time.Hour {
 			lastRecheck = time.Now()
-			// 新片刚上时豆瓣常常还没有分，过一阵再查
+			// 新片刚上时豆瓣常常还没有分，过一阵再查（跳过 18+ 分类）
 			_, _ = e.Pool.Exec(ctx, `UPDATE titles SET douban_checked_at=NULL
-WHERE douban_checked_at < now() - interval '15 days' AND score = 0 AND year >= extract(year from now())::int - 1`)
+WHERE douban_checked_at < now() - interval '15 days' AND score = 0 AND cat <> 'adult' AND year >= extract(year from now())::int - 1`)
 		}
 		var t todo
 		var err error
 		select {
 		case id := <-e.urgent:
-			if t, err = scanTodo(e.Pool.QueryRow(ctx, `SELECT `+todoCols+` FROM titles WHERE id=$1 AND (douban_checked_at IS NULL OR score = 0)`, id)); err != nil {
+			if t, err = scanTodo(e.Pool.QueryRow(ctx, `SELECT `+todoCols+` FROM titles WHERE id=$1 AND cat <> 'adult' AND (douban_checked_at IS NULL OR score = 0)`, id)); err != nil {
 				continue // 已经有分了
 			}
 		default:
-			if t, err = scanTodo(e.Pool.QueryRow(ctx, `SELECT `+todoCols+` FROM titles WHERE douban_checked_at IS NULL ORDER BY updated_at DESC LIMIT 1`)); err != nil {
+			if t, err = scanTodo(e.Pool.QueryRow(ctx, `SELECT `+todoCols+` FROM titles WHERE douban_checked_at IS NULL AND cat <> 'adult' ORDER BY updated_at DESC LIMIT 1`)); err != nil {
 				// 全查完了：等一会儿，有急的先处理
 				select {
 				case <-ctx.Done():

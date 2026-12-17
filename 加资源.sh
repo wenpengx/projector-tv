@@ -20,10 +20,15 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-SERVER=${TV_SERVER:-ubuntu@119.29.146.79}
-KEY=${TV_SSH_KEY:-/home/old/健身app/.fitness-deploy/id_ed25519}
+SERVER=${TV_SERVER:-}
+KEY=${TV_SSH_KEY:-}
+if [ -z "$SERVER" ]; then
+  echo "请先指定服务器地址，例如：TV_SERVER=ubuntu@你的服务器IP ./加资源.sh"
+  echo "如需指定 SSH 私钥，再加：TV_SSH_KEY=私钥路径"
+  exit 1
+fi
 KEYOPT=()
-[ -f "$KEY" ] && KEYOPT=(-i "$KEY" -o IdentitiesOnly=yes)
+[ -n "$KEY" ] && [ -f "$KEY" ] && KEYOPT=(-i "$KEY" -o IdentitiesOnly=yes)
 SSH=(ssh ${KEYOPT[@]+"${KEYOPT[@]}"} -o BatchMode=yes -o ConnectTimeout=10 "$SERVER")
 SCP=(scp -q ${KEYOPT[@]+"${KEYOPT[@]}"} -o BatchMode=yes)
 

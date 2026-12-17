@@ -290,7 +290,10 @@ func (im *Importer) classify(ctx context.Context, w *work, u, name, origin strin
 		}
 		return
 	}
-	// 网页：试试这个域名下有没有采集接口
+	// 网页：先看页面（或 /apidoc）里有没有写采集接口地址，再试同域名常见路径
+	if im.probeHTML(ctx, w, body, final, name, origin) {
+		return
+	}
 	pu, err := url.Parse(final)
 	if err == nil && pu.Host != "" {
 		if im.probeDomain(ctx, w, pu.Host, name, origin) {
@@ -298,6 +301,45 @@ func (im *Importer) classify(ctx context.Context, w *work, u, name, origin strin
 		}
 	}
 	w.rep.addLink(u, name, "网页，没找到可用的配置或接口")
+}
+
+var htmlAPIRe = regexp.MustCompile(`https?://[^\s"'<>]+/(?:api\.php/)?provide/vod[^\s"'<>?]*`)
+
+// probeHTML 从采集站介绍页（以及 /apidoc）里找写出来的苹果CMS接口地址。
+func (im *Importer) probeHTML(ctx context.Context, w *work, body []byte, final, name, origin string) bool {
+	scan := func(b []byte) bool {
+		seen := map[string]bool{}
+		for _, m := range htmlAPIRe.FindAllString(string(b), 12) {
+			m = strings.TrimRight(m, "/.,;)")
+			if seen[m] || strings.Contains(m, "vip") {
+				continue
+			}
+			seen[m] = true
+			cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			pg, err := cms.Client{Base: m, Format: cms.GuessFormat(m)}.Classes(cctx)
+			cancel()
+			if err == nil && (len(pg.List) > 0 || len(pg.Class) > 0) {
+				w.addCand(m, nameOr(name, m), origin)
+				w.rep.addLink(final, name, "页面里找到采集接口 "+m)
+				return true
+			}
+		}
+		return false
+	}
+	if scan(body) {
+		return true
+	}
+	if bytes.Contains(body, []byte("/apidoc")) {
+		if pu, err := url.Parse(final); err == nil && pu.Host != "" {
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			doc, err := fetch.Get(cctx, pu.Scheme+"://"+pu.Host+"/apidoc", fetch.UABrowser, 2<<20)
+			cancel()
+			if err == nil && scan(doc) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var probePaths = []string{"/api.php/provide/vod/", "/api.php/provide/vod/at/json/", "/api.php/provide/vod/at/xml/"}
@@ -399,11 +441,11 @@ func (im *Importer) validateCands(ctx context.Context, w *work, fresh bool) {
 		}
 		w.rep.SiteLines = append(w.rep.SiteLines, fmt.Sprintf("%s %s  %s %s", statusIcon(status), name, r.c.Base, note))
 		_, err := im.Pool.Exec(ctx, `
-INSERT INTO sources (key, kind, name, url, format, origin, status, note, fingerprint, latency_ms, total, page_count, last_checked)
-VALUES ($1,'cms',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now())
+INSERT INTO sources (key, kind, name, url, format, origin, status, note, fingerprint, latency_ms, total, page_count, adult, last_checked)
+VALUES ($1,'cms',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
 ON CONFLICT (key) DO UPDATE SET status=EXCLUDED.status, note=EXCLUDED.note, fingerprint=EXCLUDED.fingerprint,
-  latency_ms=EXCLUDED.latency_ms, total=EXCLUDED.total, page_count=EXCLUDED.page_count, format=EXCLUDED.format, last_checked=now()`,
-			r.key, name, r.c.Base, r.v.Format.String(), r.c.Origin, status, note, r.v.Fingerprint, r.v.Latency.Milliseconds(), r.v.Total, r.v.PageCount)
+  latency_ms=EXCLUDED.latency_ms, total=EXCLUDED.total, page_count=EXCLUDED.page_count, format=EXCLUDED.format, adult=EXCLUDED.adult, last_checked=now()`,
+			r.key, name, r.c.Base, r.v.Format.String(), r.c.Origin, status, note, r.v.Fingerprint, r.v.Latency.Milliseconds(), r.v.Total, r.v.PageCount, r.v.Adult)
 		if err != nil {
 			w.rep.Errors = append(w.rep.Errors, "保存站点失败: "+err.Error())
 		}
@@ -420,6 +462,7 @@ type Validation struct {
 	Latency     time.Duration
 	Total       int
 	PageCount   int
+	Adult       bool
 }
 
 // ValidateCMS 验证采集站：能取到带播放地址的详情页，且抽样的直链真的能播。
@@ -485,6 +528,22 @@ func ValidateCMS(ctx context.Context, base string, guess cms.Format) Validation 
 		v.Status = "ok"
 		v.Latency = apiLatency/2 + probeTotal/time.Duration(okCount)
 		v.Note = fmt.Sprintf("约 %d 部", p.Total)
+		classes := p.Class
+		if len(classes) == 0 {
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			if lp, err := cl.Classes(cctx); err == nil {
+				classes = lp.Class
+			}
+			cancel()
+		}
+		var classNames []string
+		for _, c := range classes {
+			classNames = append(classNames, c.Name)
+		}
+		v.Adult = norm.IsAdultSite(classNames)
+		if v.Adult {
+			v.Note += "（18+）"
+		}
 		return v
 	}
 	return Validation{Status: "dead", Note: "接口打不开: " + short(lastErr), Format: guess}

@@ -33,11 +33,12 @@ class MainActivity : BaseActivity() {
 
     data class Tab(val key: String, val name: String)
 
-    private val tabs = listOf(
+    private val allTabs = listOf(
         Tab("movie", "电影"), Tab("tv", "电视剧"), Tab("variety", "综艺"), Tab("anime", "动漫"),
-        Tab("short", "短剧"), Tab("doc", "纪录片"), Tab("sports", "体育"), Tab("adult", "伦理"),
+        Tab("short", "短剧"), Tab("doc", "纪录片"), Tab("sports", "体育"), Tab("adult", "18+"),
         Tab("other", "其他"), Tab("live", "直播"),
     )
+    private var tabs: List<Tab> = emptyList()
     private val mineIndex get() = tabs.size // 「我的」排在分类后面
     private val homeIndex = 0 // 打开时停在「电影」，返回键也回到这里
 
@@ -51,18 +52,7 @@ class MainActivity : BaseActivity() {
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
 
-        val inflater = LayoutInflater.from(this)
-        tabs.forEachIndexed { i, t ->
-            val v = inflater.inflate(R.layout.item_chip, b.tabs, false) as TextView
-            v.text = t.name
-            v.textSize = 17f
-            val pad = (12 * resources.displayMetrics.density).toInt()
-            v.setPadding(pad, v.paddingTop, pad, v.paddingBottom)
-            v.setOnFocusChangeListener { _, has -> if (has && t.key != "live") selectSoon(i) else if (has) cancelSelect() }
-            v.setOnClickListener { if (t.key == "live") openLive() else select(i) }
-            b.tabs.addView(v)
-            tabViews += v
-        }
+        buildTabs()
         b.navSearch.setOnFocusChangeListener { _, has -> if (has) cancelSelect() }
         b.navSearch.setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
         b.navMine.setOnFocusChangeListener { _, has -> if (has) selectSoon(mineIndex) }
@@ -75,6 +65,39 @@ class MainActivity : BaseActivity() {
         select(homeIndex)
         tabViews[homeIndex].requestFocus()
         Updater.checkOnStart(this, lifecycleScope)
+    }
+
+    private fun buildTabs() {
+        val showAdult = App.instance.adultMode
+        tabs = allTabs.filter { showAdult || it.key != "adult" }
+        b.tabs.removeAllViews()
+        tabViews.clear()
+        val inflater = LayoutInflater.from(this)
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        tabs.forEachIndexed { i, t ->
+            val v = inflater.inflate(R.layout.item_chip, b.tabs, false) as TextView
+            v.text = t.name
+            v.textSize = 17f
+            v.setPadding(pad, v.paddingTop, pad, v.paddingBottom)
+            v.setOnFocusChangeListener { _, has -> if (has && t.key != "live") selectSoon(i) else if (has) cancelSelect() }
+            v.setOnClickListener { if (t.key == "live") openLive() else select(i) }
+            b.tabs.addView(v)
+            tabViews += v
+        }
+    }
+
+    /** 18禁开关切换后刷新顶栏分类（当前在「我的」页，保持选中态）。 */
+    fun refreshAdultTab() {
+        val wasMine = current == mineIndex
+        val prevKey = tabs.getOrNull(current)?.key
+        buildTabs()
+        current = when {
+            wasMine -> mineIndex
+            prevKey != null -> tabs.indexOfFirst { it.key == prevKey }.takeIf { it >= 0 } ?: homeIndex
+            else -> homeIndex
+        }
+        tabViews.forEachIndexed { j, v -> v.isActivated = j == current }
+        b.navMine.isActivated = current == mineIndex
     }
 
     private fun selectSoon(i: Int) {

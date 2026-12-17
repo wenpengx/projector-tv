@@ -218,6 +218,18 @@ func pathID(r *http.Request) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
+// allowAdult 返回当前请求是否打开了 18 禁开关（默认关）。
+func allowAdult(r *http.Request) bool {
+	return r.Header.Get("X-Adult") == "1" || r.URL.Query().Get("adult") == "1"
+}
+
+func adultFilter(adult bool) string {
+	if adult {
+		return ""
+	}
+	return " AND t.cat <> 'adult'"
+}
+
 // ---------- 卡片 ----------
 
 // Progress 是观看进度。
@@ -288,7 +300,7 @@ type Row struct {
 	Items []Card `json:"items"`
 }
 
-func (s *Server) continueRow(ctx context.Context) ([]Card, error) {
+func (s *Server) continueRow(ctx context.Context, adult bool) ([]Card, error) {
 	// 追剧有新集的排最前，然后是最近看过的
 	rows, err := s.Pool.Query(ctx, `
 SELECT `+cardCols+`, coalesce(h.ep_index,-1), coalesce(h.ep_name,''), coalesce(h.position_ms,0), coalesce(h.duration_ms,0),
@@ -296,7 +308,7 @@ SELECT `+cardCols+`, coalesce(h.ep_index,-1), coalesce(h.ep_name,''), coalesce(h
 FROM titles t
 LEFT JOIN history h ON h.title_id = t.id
 LEFT JOIN favorites f ON f.title_id = t.id
-WHERE h.title_id IS NOT NULL OR (f.title_id IS NOT NULL AND t.episodes > f.seen_episodes)
+WHERE (h.title_id IS NOT NULL OR (f.title_id IS NOT NULL AND t.episodes > f.seen_episodes))`+adultFilter(adult)+`
 ORDER BY upd DESC, coalesce(h.updated_at, f.created_at) DESC
 LIMIT 30`)
 	if err != nil {
@@ -316,25 +328,34 @@ func fixProgress(cs []Card) {
 	}
 }
 
-func (s *Server) hotCards(ctx context.Context, limit int) ([]Card, error) {
+func (s *Server) hotCards(ctx context.Context, limit int, adult bool) ([]Card, error) {
+	where := ""
+	if !adult {
+		where = " WHERE t.cat <> 'adult'"
+	}
 	return s.cards(ctx, `
 SELECT `+cardCols+` FROM (
   SELECT DISTINCT ON (title_id) title_id, rank, kind FROM douban_hot WHERE title_id IS NOT NULL ORDER BY title_id, rank
-) d JOIN titles t ON t.id = d.title_id
+) d JOIN titles t ON t.id = d.title_id`+where+`
 ORDER BY d.rank, d.kind LIMIT $1`, limit)
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	cont, err := s.continueRow(ctx)
+	adult := allowAdult(r)
+	cont, err := s.continueRow(ctx, adult)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	fixProgress(cont)
-	v, err := s.memo("home", 5*time.Minute, func() (any, error) {
+	memoKey := "home:0"
+	if adult {
+		memoKey = "home:1"
+	}
+	v, err := s.memo(memoKey, 5*time.Minute, func() (any, error) {
 		var rows []Row
-		hot, err := s.hotCards(ctx, 30)
+		hot, err := s.hotCards(ctx, 30, adult)
 		if err != nil {
 			return nil, err
 		}
@@ -404,6 +425,15 @@ func (s *Server) cats(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if !allowAdult(r) {
+		filtered := make([]Cat, 0, len(c))
+		for _, item := range c {
+			if item.Code != norm.CatAdult {
+				filtered = append(filtered, item)
+			}
+		}
+		c = filtered
+	}
 	var lc int64
 	_ = s.Pool.QueryRow(r.Context(), `SELECT count(*) FROM live_channels`).Scan(&lc)
 	writeJSON(w, map[string]any{"cats": c, "liveChannels": lc})
@@ -424,6 +454,10 @@ func wallQuery(rated string) (filter, order string) {
 
 func (s *Server) genres(w http.ResponseWriter, r *http.Request) {
 	cat := r.URL.Query().Get("cat")
+	if cat == norm.CatAdult && !allowAdult(r) {
+		writeJSON(w, map[string]any{"genres": []string{}})
+		return
+	}
 	v, err := s.memo("genres:"+cat, 10*time.Minute, func() (any, error) {
 		rows, err := s.Pool.Query(r.Context(), `SELECT genre FROM titles WHERE cat=$1 AND genre<>'' GROUP BY genre HAVING count(*) >= 20 ORDER BY count(*) DESC LIMIT 14`, cat)
 		if err != nil {
@@ -459,6 +493,10 @@ func (s *Server) titles(w http.ResponseWriter, r *http.Request) {
 	cat, genre := q.Get("cat"), q.Get("genre")
 	page := intParam(r, "page", 1, 1, 10000)
 	size := intParam(r, "size", 36, 6, 120)
+	if cat == norm.CatAdult && !allowAdult(r) {
+		writeJSON(w, map[string]any{"items": []Card{}, "page": page, "more": false})
+		return
+	}
 	var items []Card
 	var err error
 	off := (page - 1) * size
@@ -613,9 +651,13 @@ FROM titles t WHERE t.id=$1`, id).Scan(&d.ID, &d.Title, &d.Year, &d.Cat, &d.Genr
 		fail(w, err)
 		return
 	}
+	if d.Cat == norm.CatAdult && !allowAdult(r) {
+		http.NotFound(w, r)
+		return
+	}
 	d.Score = float64(int(score*10+0.5)) / 10
 	d.Seasons = s.seasons(ctx, id, d.Title, d.Cat, d.Poster)
-	if d.Score == 0 && s.Douban != nil {
+	if d.Score == 0 && d.Cat != norm.CatAdult && s.Douban != nil {
 		s.Douban.Want(id)
 	}
 	var p Progress
@@ -682,15 +724,16 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	var items []Card
 	var err error
+	af := adultFilter(allowAdult(r))
 	if isASCIIWord(q) {
 		lq := strings.ToLower(q)
 		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t
-WHERE t.initials LIKE $1 || '%' OR t.pinyin LIKE $1 || '%' OR (length($1) >= 3 AND t.norm LIKE '%' || $1 || '%')
+WHERE (t.initials LIKE $1 || '%' OR t.pinyin LIKE $1 || '%' OR (length($1) >= 3 AND t.norm LIKE '%' || $1 || '%'))`+af+`
 ORDER BY (t.initials = $1 OR t.pinyin = $1) DESC, length(t.initials), t.source_count DESC, t.updated_at DESC LIMIT 60`, lq)
 	} else {
 		n := norm.Title(q)
 		items, err = s.cards(r.Context(), `SELECT `+cardCols+` FROM titles t
-WHERE t.norm LIKE '%' || $1 || '%' OR t.title ILIKE '%' || $2 || '%'
+WHERE (t.norm LIKE '%' || $1 || '%' OR t.title ILIKE '%' || $2 || '%')`+af+`
 ORDER BY (t.norm = $1) DESC, (t.norm LIKE $1 || '%') DESC, t.source_count DESC, t.updated_at DESC LIMIT 60`, n, q)
 	}
 	if err != nil {
@@ -701,7 +744,7 @@ ORDER BY (t.norm = $1) DESC, (t.norm LIKE $1 || '%') DESC, t.source_count DESC, 
 }
 
 func (s *Server) hot(w http.ResponseWriter, r *http.Request) {
-	items, err := s.hotCards(r.Context(), 36)
+	items, err := s.hotCards(r.Context(), 36, allowAdult(r))
 	if err != nil {
 		fail(w, err)
 		return
@@ -712,8 +755,12 @@ func (s *Server) hot(w http.ResponseWriter, r *http.Request) {
 // ---------- 记录 / 收藏 / 片头片尾 ----------
 
 func (s *Server) historyList(w http.ResponseWriter, r *http.Request) {
+	where := ""
+	if !allowAdult(r) {
+		where = " WHERE t.cat <> 'adult'"
+	}
 	rows, err := s.Pool.Query(r.Context(), `SELECT `+cardCols+`, h.ep_index, h.ep_name, h.position_ms, h.duration_ms
-FROM history h JOIN titles t ON t.id = h.title_id ORDER BY h.updated_at DESC LIMIT 100`)
+FROM history h JOIN titles t ON t.id = h.title_id`+where+` ORDER BY h.updated_at DESC LIMIT 100`)
 	if err != nil {
 		fail(w, err)
 		return
@@ -760,7 +807,11 @@ func (s *Server) historyDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) favList(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.Pool.Query(r.Context(), `SELECT `+cardCols+`, t.episodes > f.seen_episodes FROM favorites f JOIN titles t ON t.id = f.title_id
+	where := ""
+	if !allowAdult(r) {
+		where = " WHERE t.cat <> 'adult'"
+	}
+	rows, err := s.Pool.Query(r.Context(), `SELECT `+cardCols+`, t.episodes > f.seen_episodes FROM favorites f JOIN titles t ON t.id = f.title_id`+where+`
 ORDER BY (t.episodes > f.seen_episodes) DESC, f.created_at DESC`)
 	if err != nil {
 		fail(w, err)

@@ -149,6 +149,65 @@ var generic = map[string]bool{
 	"短剧": true, "纪录片": true, "记录片": true, "体育": true, "伦理": true, "伦理片": true, "其他": true, "全部": true,
 }
 
+var adultWords = []string{
+	"伦理", "福利", "写真", "情色", "三级", "里番", "成人", "激情", "美女", "擦边", "性感", "倫理",
+	"av", "无码", "有码", "麻豆", "传媒", "自拍", "偷拍", "探花", "sm", "调教", "乱伦",
+	"丝袜", "制服", "口交", "自慰", "群交", "多p", "h漫", "网黄", "暗网", "黑料",
+	"强奸", "迷奸", "人兽", "色情", "诱惑", "女优",
+}
+
+var normalSiteClasses = []string{
+	"动作片", "喜剧片", "爱情片", "科幻片", "恐怖片", "剧情片", "战争片",
+	"国产剧", "欧美剧", "大陆综艺", "国产动漫", "纪录片", "记录片",
+}
+
+// IsAdultType 判断站点分类名是否属于 18+ 成人分类。
+func IsAdultType(typeName string) bool {
+	lt := strings.ToLower(strings.TrimSpace(Halfwidth(typeName)))
+	for _, w := range adultWords {
+		if strings.Contains(lt, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsAdultSite 根据站点的分类列表判断该站是否为成人专用站。
+func IsAdultSite(classes []string) bool {
+	if len(classes) == 0 {
+		return false
+	}
+	adultHits, normalHits := 0, 0
+	for _, c := range classes {
+		if IsAdultType(c) {
+			adultHits++
+		}
+		hc := strings.TrimSpace(Halfwidth(c))
+		for _, n := range normalSiteClasses {
+			if hc == n {
+				normalHits++
+				break
+			}
+		}
+	}
+	if adultHits >= 2 && normalHits == 0 {
+		return true
+	}
+	return adultHits*5 >= len(classes)*2
+}
+
+// AdultGenre 从成人站的分类名里提取干净的小类型。
+func AdultGenre(typeName string) string {
+	t := strings.TrimSpace(Halfwidth(typeName))
+	if parts := strings.FieldsFunc(t, func(r rune) bool { return r == '/' || r == '／' || r == '>' || r == '-' }); len(parts) > 1 {
+		t = strings.TrimSpace(parts[len(parts)-1])
+	}
+	if generic[t] || t == CatName(CatAdult) || len([]rune(t)) > 6 {
+		return ""
+	}
+	return t
+}
+
 // Category 根据站点分类名（type_name）和片名猜大类，并给出用于筛选的小类型。
 func Category(typeName, name string) (cat, genre string) {
 	t := strings.TrimSpace(Halfwidth(typeName))
@@ -161,7 +220,7 @@ func Category(typeName, name string) (cat, genre string) {
 		return false
 	}
 	switch {
-	case has("伦理", "福利", "写真", "情色", "三级", "里番", "成人", "激情", "美女", "擦边", "性感", "倫理"):
+	case IsAdultType(t):
 		cat = CatAdult
 	case has("预告", "花絮", "解说"):
 		cat = CatOther // 预告片/花絮不是正片，别混进电影
