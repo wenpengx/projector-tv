@@ -367,9 +367,11 @@ func (im *Importer) probeDomain(ctx context.Context, w *work, domain, name, orig
 	return false
 }
 
-// validateCands 验证候选站点并写库。fresh=true 时已存在且正常的站不再重复验证。
+// validateCands 验证候选站点并写库。fresh=true 时已存在且正常的站不再重复验证；
+// 若主站已失效，原本标记为 dup 的镜像站会自动重新验证并扶正。
 func (im *Importer) validateCands(ctx context.Context, w *work, fresh bool) {
 	existing := map[string]string{}
+	existingFP := map[string]string{}
 	fps := map[string]string{}
 	rows, err := im.Pool.Query(ctx, `SELECT key, status, fingerprint FROM sources WHERE kind='cms'`)
 	if err == nil {
@@ -377,6 +379,7 @@ func (im *Importer) validateCands(ctx context.Context, w *work, fresh bool) {
 			var k, st, fp string
 			if rows.Scan(&k, &st, &fp) == nil {
 				existing[k] = st
+				existingFP[k] = fp
 				if st == "ok" && fp != "" {
 					fps[fp] = k
 				}
@@ -399,9 +402,18 @@ func (im *Importer) validateCands(ctx context.Context, w *work, fresh bool) {
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for _, k := range order {
-		if st, ok := existing[k]; ok && (st == "ok" || st == "dup") && fresh {
-			w.rep.Sites.Existing++
-			continue
+		if st, ok := existing[k]; ok && fresh {
+			if st == "ok" {
+				w.rep.Sites.Existing++
+				continue
+			}
+			// 镜像站对应的主站仍在正常工作时跳过；主站挂了就放进复查扶正
+			if st == "dup" && existingFP[k] != "" {
+				if primary, ok := fps[existingFP[k]]; ok && primary != k {
+					w.rep.Sites.Existing++
+					continue
+				}
+			}
 		}
 		c := w.cands[k]
 		k := k
@@ -433,13 +445,23 @@ func (im *Importer) validateCands(ctx context.Context, w *work, fresh bool) {
 			}
 		}
 		w.rep.Sites.add(status)
+		icon := statusIcon(status)
+		if status == "ok" {
+			if prev, existed := existing[r.key]; !existed {
+				w.rep.Sites.NewOK++
+				icon = "🆕"
+			} else if prev != "ok" {
+				w.rep.Sites.Recovered++
+				icon = "🔄"
+			}
+		}
 		name := r.c.Name
 		if name == "" {
 			if u, err := url.Parse(r.c.Base); err == nil {
 				name = u.Hostname()
 			}
 		}
-		w.rep.SiteLines = append(w.rep.SiteLines, fmt.Sprintf("%s %s  %s %s", statusIcon(status), name, r.c.Base, note))
+		w.rep.SiteLines = append(w.rep.SiteLines, fmt.Sprintf("%s %s  %s %s", icon, name, r.c.Base, note))
 		_, err := im.Pool.Exec(ctx, `
 INSERT INTO sources (key, kind, name, url, format, origin, status, note, fingerprint, latency_ms, total, page_count, adult, last_checked)
 VALUES ($1,'cms',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
@@ -551,11 +573,14 @@ func ValidateCMS(ctx context.Context, base string, guess cms.Format) Validation 
 
 func (im *Importer) saveSubscriptions(ctx context.Context, w *work) {
 	for u, n := range w.tvbox {
-		_, _ = im.Pool.Exec(ctx, `INSERT INTO subscriptions (url, kind, name, status, last_fetched) VALUES ($1,'tvbox',$2,'ok',now())
-ON CONFLICT (url) DO UPDATE SET status='ok', last_fetched=now()`, u, n)
+		_, _ = im.Pool.Exec(ctx, `INSERT INTO subscriptions (url, kind, name, status, note, last_fetched) VALUES ($1,'tvbox',$2,'ok','',now())
+ON CONFLICT (url) DO UPDATE SET status='ok', note='', last_fetched=now()`, u, n)
 	}
 	for u, n := range w.lives {
-		_, _ = im.Pool.Exec(ctx, `INSERT INTO subscriptions (url, kind, name) VALUES ($1,'live',$2) ON CONFLICT (url) DO NOTHING`, u, n)
+		tag, err := im.Pool.Exec(ctx, `INSERT INTO subscriptions (url, kind, name) VALUES ($1,'live',$2) ON CONFLICT (url) DO NOTHING`, u, n)
+		if err == nil && tag.RowsAffected() > 0 && w.rep != nil {
+			w.rep.NewLives++
+		}
 	}
 }
 

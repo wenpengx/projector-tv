@@ -281,9 +281,11 @@ func isIPv6List(u, name string, chs []livelist.Channel) bool {
 	return v6*2 > len(chs)
 }
 
-// RefreshSubscriptions 重新拉 TVBox 订阅，发现新站点就验证后加入；同时复查失效站点。
+// RefreshSubscriptions 重新拉 TVBox 订阅，发现新站点与直播源就验证后加入；
+// 同时复查失效站点，以及主站失效后可顶上的备用镜像站。
 func (im *Importer) RefreshSubscriptions(ctx context.Context, rep *Report) {
 	w := newWork(rep)
+	var tvboxURLs []string
 	rows, err := im.Pool.Query(ctx, `SELECT url, name FROM subscriptions WHERE kind='tvbox' ORDER BY id`)
 	if err == nil {
 		var links []linkRef
@@ -292,13 +294,17 @@ func (im *Importer) RefreshSubscriptions(ctx context.Context, rep *Report) {
 			if rows.Scan(&l.url, &l.name) == nil {
 				l.origin = "订阅"
 				links = append(links, l)
+				tvboxURLs = append(tvboxURLs, l.url)
 			}
 		}
 		rows.Close()
 		im.discover(ctx, w, links)
 	}
-	// 之前失效/需解析的站也放进来重新验证
-	rows, err = im.Pool.Query(ctx, `SELECT url, name, origin FROM sources WHERE kind='cms' AND status IN ('dead','noplay','new')`)
+	// 之前失效/需解析的站，以及主站已失效的备用镜像站，重新放进来验证
+	rows, err = im.Pool.Query(ctx, `SELECT url, name, origin FROM sources WHERE kind='cms' AND (
+  status IN ('dead','noplay','new')
+  OR (status='dup' AND (fingerprint='' OR fingerprint NOT IN (SELECT fingerprint FROM sources WHERE kind='cms' AND status='ok' AND fingerprint<>'')))
+)`)
 	if err == nil {
 		for rows.Next() {
 			var u, n, o string
@@ -310,14 +316,32 @@ func (im *Importer) RefreshSubscriptions(ctx context.Context, rep *Report) {
 	}
 	im.validateCands(ctx, w, true)
 	im.saveSubscriptions(ctx, w)
+	// 本轮未成功解析的 TVBox 订阅标记为 dead，方便排查
+	for _, u := range tvboxURLs {
+		if _, ok := w.tvbox[u]; !ok {
+			_, _ = im.Pool.Exec(ctx, `UPDATE subscriptions SET status='dead', note='最近一次扫描未能解析', last_fetched=now() WHERE url=$1`, u)
+		}
+	}
 }
 
-// Daily 每日任务：订阅找新站 → 各站增量采集 → 刷新直播 → 写报告。
+// Scan 仅扫描订阅与站点新增渠道（复查失效与镜像站），不跑全站增量。
+func (im *Importer) Scan(ctx context.Context) *Report {
+	rep := newReport("渠道扫描")
+	im.RefreshSubscriptions(ctx, rep)
+	rep.finish()
+	im.saveReport(ctx, rep)
+	return rep
+}
+
+// Daily 每日任务：订阅找新渠道 → 全站增量采集（含未全量采完的大站）→ 刷新直播 → 去重整理 → 写报告。
 func (im *Importer) Daily(ctx context.Context, cr *catalog.Crawler) *Report {
 	rep := newReport("每日刷新")
 	im.RefreshSubscriptions(ctx, rep)
+	if cr != nil && (rep.Sites.NewOK > 0 || rep.Sites.Recovered > 0) {
+		cr.Wake()
+	}
 
-	rows, err := im.Pool.Query(ctx, `SELECT id, name, url, format, page_count, crawl_page, adult FROM sources WHERE kind='cms' AND status='ok' AND enabled AND full_done ORDER BY id`)
+	rows, err := im.Pool.Query(ctx, `SELECT id, name, url, format, page_count, crawl_page, adult FROM sources WHERE kind='cms' AND status='ok' AND enabled ORDER BY id`)
 	if err == nil {
 		var list []catalog.Source
 		for rows.Next() {
@@ -354,6 +378,13 @@ status = CASE WHEN fail_count + 1 >= 3 THEN 'dead' ELSE status END, note=$2 WHER
 	}
 	if err := im.RefreshLive(ctx, rep); err != nil {
 		rep.Errors = append(rep.Errors, "直播刷新: "+err.Error())
+	}
+	if im.Store != nil {
+		if rn, dm, err := im.Store.Dedup(ctx); err != nil {
+			rep.Errors = append(rep.Errors, "去重整理: "+err.Error())
+		} else if rn > 0 || dm > 0 {
+			rep.Dedup = fmt.Sprintf("重算片名 %d 部，合并重复 %d 部", rn, dm)
+		}
 	}
 	rep.finish()
 	im.saveReport(ctx, rep)

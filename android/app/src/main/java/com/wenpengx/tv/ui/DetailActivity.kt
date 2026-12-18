@@ -97,8 +97,11 @@ class DetailActivity : BaseActivity() {
         }
         b.fav.text = if (d.favorite) "♥  已收藏" else "♡  收藏"
         bindSeasons(d, first)
-        if (d.isSeries) {
+        val showEps = d.isSeries || (names.isNotEmpty() && d.cat in setOf("tv", "variety", "anime", "short"))
+        if (showEps) {
             b.epArea.visibility = View.VISIBLE
+            val unit = if (d.cat == "variety") "期" else "集"
+            b.epLabel.text = "选集 · 共 ${names.size} $unit"
             val rs = names.indices.step(50).map { s -> "${s + 1}-${minOf(s + 50, names.size)}" }
             val cur = (p?.ep ?: 0) / 50
             b.epRanges.visibility = if (rs.size > 1) View.VISIBLE else View.GONE
@@ -109,15 +112,15 @@ class DetailActivity : BaseActivity() {
         }
     }
 
-    /** 纸牌屋这种分好几季的：显示「共 6 季」和每一季，点一下换到那一季。 */
+    /** 多季剧集/综艺/动漫以及电影系列：显示「共 N 季」或「系列 · 共 N 部」，点一下切换。 */
     private fun bindSeasons(d: Detail, first: Boolean) {
         if (d.seasons.size < 2) {
             b.seasonArea.visibility = View.GONE
             return
         }
-        val unit = if (d.seasons.first().label.endsWith("部")) "部" else "季"
+        val isMovie = d.cat == "movie" || d.seasons.first().label.endsWith("部")
         b.seasonArea.visibility = View.VISIBLE
-        b.seasonLabel.text = "共 ${d.seasons.size} $unit"
+        b.seasonLabel.text = if (isMovie) "系列 · 共 ${d.seasons.size} 部" else "共 ${d.seasons.size} 季"
         val cur = d.seasons.indexOfFirst { it.current }
         val labels = d.seasons.map { it.label }
         if (seasons.items != labels) seasons.submit(labels, cur)
@@ -149,10 +152,16 @@ class DetailActivity : BaseActivity() {
         eps.submit(names.subList(rangeStart, minOf(rangeStart + 50, names.size)).map { shortEp(it) }, if (p != null) p.ep - rangeStart else -1)
     }
 
-    /** "第01集" -> "01"，太长的名字截短，保证一排能看到更多集。 */
+    /** "第01集" -> "1"、"20240512期" -> "05-12"、"第01期上" -> "1上"，保证一排能看到更多集。 */
     private fun shortEp(n: String): String {
-        val m = Regex("""^第?\s*0*(\d+)\s*[集话期]?$""").find(n.trim())
-        return m?.groupValues?.get(1) ?: n
+        val t = n.trim()
+        Regex("""^(?:第?\s*)?(?:19|20)\d{2}[-./]?(\d{2})[-./]?(\d{2})\s*期?([上下])?$""").find(t)?.let {
+            return "${it.groupValues[1]}-${it.groupValues[2]}${it.groupValues[3]}"
+        }
+        Regex("""^第?\s*0*(\d+)\s*[集话期]?([上下中全])?$""").find(t)?.let {
+            return it.groupValues[1] + it.groupValues[2]
+        }
+        return t
     }
 
     private fun resume() {

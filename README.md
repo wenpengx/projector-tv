@@ -10,8 +10,8 @@
   - 每个大类下面有小类型，再下面分「有评分 / 无评分」。
   - 有评分的按豆瓣分从高到低排；无评分的有海报的在前。
   - **18禁开关**：在「我的」右上角切换，默认关闭；只有打开后才显示 18+ 分类，并允许搜索和查看成人内容。
-- **详情**：海报、评分、简介、选集。
-  - 分好几季（部）的片子会显示「共 6 季」，可以直接换季，比如纸牌屋、唐人街探案。
+- **详情**：海报、评分、简介、选集（显示总集/期数）。
+  - 电视剧、综艺、动漫的多季/多篇章会显示「共 N 季」，电影系列（含数字续集和命名系列，如唐人街探案、复仇者联盟、指环王、哈利·波特、哪吒）会显示「系列 · 共 N 部」，可直接切换。
 - **播放**：
   - 自动给各条线路测速，从最快的开始播。卡住或出错会自动换线路。
   - 记住看到哪一集、哪一秒，也记住每部剧的片头片尾秒数。
@@ -179,10 +179,11 @@ CN_MIRROR=1 DOCKER_MIRROR=docker.m.daocloud.io ./构建.sh app https://服务器
 
 ## 服务器自动做的事
 
-- 每天北京时间 4 点：
-  - 重新拉 TVBox 订阅，发现新站点就验证后加入；
-  - 各站增量采集新片和新集；
-  - 重新拉直播列表，逐台试线路，每台最多留 6 条能播的，按打开速度排序。
+- 每天北京时间 4 点（可通过 `DAILY_HOUR` 调整）：
+  - 重新拉 TVBox 订阅（含子仓），发现新站点和直播源就验证后加入；主站失效时自动启用备用镜像站；
+  - 所有可用站点（含尚未全量采完的大站）增量采集最近 26 小时的新片、新集和新线路；
+  - 重新拉直播列表，逐台试线路，每台最多留 6 条能播的，按打开速度排序；
+  - 自动执行去重整理并保存每日报告。
 - 一直在后台慢慢补评分（优先查豆瓣，豆瓣查不到时自动从猫眼、Bangumi、TVMaze 补充）。
 - 每天 3:30 备份数据库到 `/var/backups/projector-tv`。
 
@@ -194,7 +195,10 @@ CN_MIRROR=1 DOCKER_MIRROR=docker.m.daocloud.io ./构建.sh app https://服务器
 | --- | --- |
 | `sudo /opt/projector-tv/tv.sh pair` | 生成配对码 |
 | `sudo /opt/projector-tv/tv.sh import 文件...` | 导入资源（`加资源.sh` 就是调用它） |
-| `sudo /opt/projector-tv/tv.sh refresh` | 马上跑一次每日刷新 |
+| `sudo /opt/projector-tv/tv.sh scan` | 马上扫描一次新增渠道（订阅 + 失效/镜像复查） |
+| `sudo /opt/projector-tv/tv.sh refresh` | 马上跑一次完整每日刷新 |
+| `sudo /opt/projector-tv/tv.sh recat` | 整理分类（合并其他到电影/电视剧/18+）并全库去重 |
+| `sudo /opt/projector-tv/tv.sh dedup` | 单独执行一次全库去重 |
 | `sudo /opt/projector-tv/tv.sh live` | 马上重新检测直播线路 |
 | `sudo /opt/projector-tv/tv.sh report` | 看最近一次报告 |
 | `sudo /opt/projector-tv/tv.sh stats` | 片库统计 |

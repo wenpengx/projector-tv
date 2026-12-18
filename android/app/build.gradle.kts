@@ -15,8 +15,8 @@ android {
         applicationId = "com.wenpengx.tv"
         minSdk = 21 // 安卓 5.0 起都能装（老投影多是 5.1 / 6.0 / 7.1 / 9）
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.5.1"
+        versionCode = 8
+        versionName = "0.5.2"
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
         buildConfigField("String", "SERVER_PIN", "\"$serverPin\"")
         buildConfigField("boolean", "DEMO", "false")

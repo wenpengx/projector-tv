@@ -29,7 +29,7 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:paddingStart="56dp"
-            android:paddingTop="48dp"
+            android:paddingTop="32dp"
             android:paddingEnd="56dp">
 
             <FrameLayout
@@ -141,7 +141,7 @@
             android:id="@+id/seasonArea"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="16dp"
             android:clipChildren="false"
             android:gravity="center_vertical"
             android:orientation="horizontal"
@@ -169,16 +169,26 @@
             android:id="@+id/epArea"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
+            android:layout_marginTop="14dp"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:orientation="vertical"
             android:visibility="gone">
 
+            <TextView
+                android:id="@+id/epLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:paddingStart="56dp"
+                android:paddingEnd="56dp"
+                android:textColor="@color/text2"
+                android:textSize="14sp" />
+
             <androidx.leanback.widget.HorizontalGridView
                 android:id="@+id/epRanges"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:clipToPadding="false"
                 android:paddingStart="52dp"
                 android:paddingEnd="56dp" />
@@ -186,11 +196,11 @@
             <androidx.leanback.widget.HorizontalGridView
                 android:id="@+id/episodes"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="62dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:paddingStart="56dp"
-                android:paddingTop="8dp"
+                android:paddingTop="6dp"
                 android:paddingEnd="56dp" />
         </LinearLayout>
     </LinearLayout>

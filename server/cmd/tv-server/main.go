@@ -53,7 +53,7 @@ func env(k, def string) string {
 func main() {
 	log.SetFlags(log.LstdFlags)
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats|pair|regenre|recat|dedup")
+		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|scan|refresh|live|report|stats|pair|regenre|recat|dedup")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -81,6 +81,8 @@ func main() {
 			log.Fatal(err)
 		}
 		fmt.Println(rep.Text())
+	case "scan":
+		fmt.Println(im.Scan(ctx).Text())
 	case "refresh":
 		fmt.Println(im.Daily(ctx, crawler).Text())
 	case "live":
@@ -265,11 +267,15 @@ func serve(ctx context.Context, pool *pgxpool.Pool, crawler *catalog.Crawler, im
 	}
 }
 
-// dailyLoop 每天北京时间 4 点跑一次每日刷新。
+// dailyLoop 每天定时（默认北京时间 4 点，可用 DAILY_HOUR 配置）跑一次每日扫描与刷新。
 func dailyLoop(ctx context.Context, im *sources.Importer, cr *catalog.Crawler) {
+	hour, err := strconv.Atoi(env("DAILY_HOUR", "4"))
+	if err != nil || hour < 0 || hour > 23 {
+		hour = 4
+	}
 	for {
 		now := time.Now().In(norm.Shanghai())
-		next := time.Date(now.Year(), now.Month(), now.Day(), 4, 0, 0, 0, norm.Shanghai())
+		next := time.Date(now.Year(), now.Month(), now.Day(), hour, 0, 0, 0, norm.Shanghai())
 		if !next.After(now) {
 			next = next.Add(24 * time.Hour)
 		}

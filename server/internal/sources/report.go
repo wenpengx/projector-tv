@@ -14,7 +14,7 @@ import (
 
 // Counts 统计站点验证结果。
 type Counts struct {
-	OK, Dead, Dup, NoPlay, Existing int
+	OK, NewOK, Recovered, Dead, Dup, NoPlay, Existing int
 }
 
 func (c *Counts) add(status string) {
@@ -59,8 +59,10 @@ type Report struct {
 	SiteLines     []string
 	SpiderSkipped int
 	Live          *LiveResult
+	NewLives      int
 	TXT           []TXTResult
 	Crawl         []string
+	Dedup         string
 	Errors        []string
 }
 
@@ -101,11 +103,14 @@ func (r *Report) Text() string {
 	}
 	s := r.Sites
 	if s.OK+s.Dead+s.Dup+s.NoPlay+s.Existing > 0 || len(r.SiteLines) > 0 {
-		fmt.Fprintf(&b, "\n采集站：可用 %d、失效 %d、需解析 %d、重复镜像 %d、已有 %d；TVBox 爬虫站 %d 个不支持\n",
-			s.OK, s.Dead, s.NoPlay, s.Dup, s.Existing, r.SpiderSkipped)
+		fmt.Fprintf(&b, "\n采集站：新增可用 %d、恢复可用 %d、总可用 %d、失效 %d、需解析 %d、重复镜像 %d、已有 %d；TVBox 爬虫站 %d 个不支持\n",
+			s.NewOK, s.Recovered, s.OK, s.Dead, s.NoPlay, s.Dup, s.Existing, r.SpiderSkipped)
 		for _, l := range r.SiteLines {
 			b.WriteString("  " + l + "\n")
 		}
+	}
+	if r.NewLives > 0 {
+		fmt.Fprintf(&b, "\n新增直播源：%d 个\n", r.NewLives)
 	}
 	if r.Live != nil {
 		fmt.Fprintf(&b, "\n直播：列表可用 %d、失效 %d、IPv6 未验证 %d；合并后 %d 个频道\n", r.Live.OK, r.Live.Dead, r.Live.IPv6, r.Live.Channels)
@@ -124,6 +129,9 @@ func (r *Report) Text() string {
 		for _, c := range r.Crawl {
 			b.WriteString("  " + c + "\n")
 		}
+	}
+	if r.Dedup != "" {
+		b.WriteString("\n去重整理：\n  " + r.Dedup + "\n")
 	}
 	if len(r.Errors) > 0 {
 		b.WriteString("\n出错：\n")

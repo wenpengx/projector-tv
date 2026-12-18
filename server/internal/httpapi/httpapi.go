@@ -538,63 +538,167 @@ type Season struct {
 	Current bool   `json:"current,omitempty"`
 }
 
-// seasons 找出和这部片同一系列的各季/各部（纸牌屋 第1~6季、唐人街探案 1~3），按季数排；不成系列返回空。
-func (s *Server) seasons(ctx context.Context, id int64, title, cat, poster string) []Season {
-	base, n := norm.Season(title)
-	if n == 0 {
-		n = 1
-	}
-	key := norm.Title(base)
+type seasonCand struct {
+	id            int64
+	title, poster string
+	year          int
+}
+
+// seasons 找出和这部片同一系列的各季/各部（纸牌屋 第1~6季、奔跑吧 2023~2025、鬼灭之刃各篇、
+// 唐人街探案 1~3、指环王/哈利波特/哪吒等命名电影系列），按编号或上映年份排；不成系列返回空。
+func (s *Server) seasons(ctx context.Context, id int64, title, cat, poster string, year int) []Season {
+	cur := norm.ParseSeries(title, cat)
+	key := norm.Title(cur.Base)
 	if len([]rune(key)) < 2 {
 		return nil
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT id, title, poster FROM titles
+	rows, err := s.Pool.Query(ctx, `SELECT id, title, poster, year FROM titles
 WHERE cat=$1 AND id<>$2 AND norm LIKE $3 || '%' ORDER BY source_count DESC LIMIT 300`, cat, id, key)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
-	type cand struct {
-		id            int64
-		n             int
-		title, poster string
-	}
-	best := map[int]cand{n: {id, n, title, poster}}
+	var cands []seasonCand
 	for rows.Next() {
-		var cid int64
-		var t, p string
-		if rows.Scan(&cid, &t, &p) != nil {
-			continue
-		}
-		b, cn := norm.Season(t)
-		if cn == 0 {
-			cn = 1
-		}
-		if norm.Title(b) != key {
-			continue
-		}
-		if _, ok := best[cn]; !ok { // 同一季有多条时，按线路多的（查询已排好）
-			best[cn] = cand{cid, cn, t, p}
+		var c seasonCand
+		if rows.Scan(&c.id, &c.title, &c.poster, &c.year) == nil {
+			cands = append(cands, c)
 		}
 	}
-	if len(best) < 2 {
+	return buildSeasons(id, title, cat, poster, year, cands)
+}
+
+func buildSeasons(curID int64, curTitle, cat, curPoster string, curYear int, rawCands []seasonCand) []Season {
+	curS := norm.ParseSeries(curTitle, cat)
+	key := norm.Title(curS.Base)
+	if len([]rune(key)) < 2 {
 		return nil
+	}
+	type item struct {
+		c seasonCand
+		s norm.Series
+	}
+	all := []item{{seasonCand{curID, curTitle, curPoster, curYear}, curS}}
+	hasNumbered := curS.Order > 0 && !curS.IsYear
+	for _, c := range rawCands {
+		ps := norm.ParseSeries(c.title, cat)
+		if norm.Title(ps.Base) != key {
+			continue
+		}
+		if ps.Order > 0 && !ps.IsYear {
+			hasNumbered = true
+		}
+		all = append(all, item{c, ps})
+	}
+	// 按不同形态去重：同编号（庆余年2 / 庆余年第二季）留一条；命名副标题（指环王各部）各自保留
+	dedup := make(map[string]item, len(all))
+	var list []item
+	for _, it := range all {
+		var dk string
+		switch {
+		case it.s.IsYear:
+			dk = "y:" + strconv.Itoa(it.s.Order)
+		case it.s.Order > 0:
+			dk = "n:" + strconv.Itoa(it.s.Order)
+		case it.s.Sub != "":
+			dk = "s:" + norm.Title(it.s.Sub)
+		case hasNumbered:
+			// 系列里有明确第2/3季（部）时，裸片名就是第1季（部）
+			it.s.Order = 1
+			dk = "n:1"
+		default:
+			dk = "base"
+		}
+		if _, exists := dedup[dk]; !exists {
+			dedup[dk] = it
+			list = append(list, it)
+		}
+	}
+	if len(list) < 2 {
+		return nil
+	}
+	// 排序：同为编号按编号排；同为年份按年份排；命名/混合系列优先按上映年份排，无年份按编号和片名排
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if a.s.IsYear && b.s.IsYear && a.s.Order != b.s.Order {
+			return a.s.Order < b.s.Order
+		}
+		if !a.s.IsYear && !b.s.IsYear && a.s.Order > 0 && b.s.Order > 0 && a.s.Order != b.s.Order {
+			return a.s.Order < b.s.Order
+		}
+		if a.c.year > 0 && b.c.year > 0 && a.c.year != b.c.year {
+			return a.c.year < b.c.year
+		}
+		if (a.c.year > 0) != (b.c.year > 0) {
+			return a.c.year > 0
+		}
+		aBase := a.s.Sub == "" && a.s.Order <= 1
+		bBase := b.s.Sub == "" && b.s.Order <= 1
+		if aBase != bBase {
+			return aBase
+		}
+		if a.s.Order != b.s.Order {
+			return a.s.Order < b.s.Order
+		}
+		return a.c.title < b.c.title
+	})
+	// 系列特别长（如柯南剧场版）时围绕当前影片最多保留 30 部
+	if len(list) > 30 {
+		curIdx := 0
+		for i, it := range list {
+			if it.c.id == curID {
+				curIdx = i
+				break
+			}
+		}
+		start := max(0, curIdx-15)
+		if start+30 > len(list) {
+			start = len(list) - 30
+		}
+		list = list[start : start+30]
 	}
 	unit := "季"
 	if cat == norm.CatMovie {
 		unit = "部"
 	}
-	out := make([]Season, 0, len(best))
-	for _, c := range best {
-		out = append(out, Season{ID: c.id, Label: "第" + strconv.Itoa(c.n) + unit, Title: c.title, Poster: c.poster, Current: c.id == id})
+	out := make([]Season, 0, len(list))
+	for _, it := range list {
+		out = append(out, Season{
+			ID:      it.c.id,
+			Label:   seasonLabel(it.s, it.c.title, unit),
+			Title:   it.c.title,
+			Poster:  it.c.poster,
+			Current: it.c.id == curID,
+		})
 	}
-	sort.Slice(out, func(i, j int) bool { return seasonNo(out[i].Label) < seasonNo(out[j].Label) })
 	return out
 }
 
-func seasonNo(label string) int {
-	v, _ := strconv.Atoi(strings.TrimRight(strings.TrimPrefix(label, "第"), "季部"))
-	return v
+func seasonLabel(s norm.Series, title, unit string) string {
+	sub := shortSub(s.Sub, 7)
+	switch {
+	case s.IsYear:
+		return strconv.Itoa(s.Order) + "季"
+	case s.Order > 0 && sub != "":
+		return strconv.Itoa(s.Order) + " " + sub
+	case s.Order > 0:
+		return "第" + strconv.Itoa(s.Order) + unit
+	case sub != "":
+		return sub
+	default:
+		if unit == "部" {
+			return shortSub(s.Base, 7)
+		}
+		return "第1" + unit
+	}
+}
+
+func shortSub(s string, maxRunes int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= maxRunes {
+		return string(r)
+	}
+	return string(r[:maxRunes]) + "…"
 }
 
 // crash 收 App 闪退时记下的错误（下次打开时发上来），写进日志和 crashes 表，方便查原因。
@@ -656,7 +760,7 @@ FROM titles t WHERE t.id=$1`, id).Scan(&d.ID, &d.Title, &d.Year, &d.Cat, &d.Genr
 		return
 	}
 	d.Score = float64(int(score*10+0.5)) / 10
-	d.Seasons = s.seasons(ctx, id, d.Title, d.Cat, d.Poster)
+	d.Seasons = s.seasons(ctx, id, d.Title, d.Cat, d.Poster, d.Year)
 	if d.Score == 0 && d.Cat != norm.CatAdult && s.Douban != nil {
 		s.Douban.Want(id)
 	}

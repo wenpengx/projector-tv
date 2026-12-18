@@ -41,9 +41,23 @@ type Crawler struct {
 
 	mu      sync.Mutex
 	running map[int]bool
+	wake    chan struct{}
 }
 
-// Run 每分钟检查一次有没有需要全量采集的站。
+// Wake 立刻唤醒后台采集器检查新加入的站点。
+func (c *Crawler) Wake() {
+	c.mu.Lock()
+	ch := c.wake
+	c.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Run 每分钟检查一次有没有需要全量采集的站，也支持被 Wake 立刻唤醒。
 func (c *Crawler) Run(ctx context.Context) {
 	if c.Interval <= 0 {
 		c.Interval = time.Second
@@ -51,7 +65,11 @@ func (c *Crawler) Run(ctx context.Context) {
 	if c.MaxSites <= 0 {
 		c.MaxSites = 10
 	}
+	c.mu.Lock()
 	c.running = map[int]bool{}
+	c.wake = make(chan struct{}, 1)
+	wake := c.wake
+	c.mu.Unlock()
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
@@ -59,6 +77,7 @@ func (c *Crawler) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-wake:
 		case <-t.C:
 		}
 	}
