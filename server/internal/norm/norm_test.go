@@ -105,4 +105,13 @@ func TestIsAdultSite(t *testing.T) {
 	if g := AdultGenre("其他"); g != "" {
 		t.Errorf("AdultGenre(其他)=%q want empty", g)
 	}
+	if Title("無間道") != Title("无间道") {
+		t.Errorf("繁简应归一相同: %q vs %q", Title("無間道"), Title("无间道"))
+	}
+	if cat, _ := Category("动作", ""); cat != CatMovie {
+		t.Errorf("Category(动作)=%q want movie", cat)
+	}
+	if cat, _ := Category("国产", ""); cat != CatTV {
+		t.Errorf("Category(国产)=%q want tv", cat)
+	}
 }

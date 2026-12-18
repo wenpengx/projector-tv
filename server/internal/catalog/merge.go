@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+
+	"projectortv/internal/norm"
 )
 
 // SetDouban 记下豆瓣匹配结果（豆瓣 ID、评分，查过的时间）。
@@ -107,4 +109,163 @@ UNION ALL SELECT title_id FROM title_alias WHERE merge_key=$1 AND title_id<>$2 L
 		return false, err
 	}
 	return keep > 0, tx.Commit(ctx)
+}
+
+// Dedup 按最新的归一化规则重算 norm 并合并片库里的重复影片：
+// 1. 繁简不同/版本后缀不同导致的新 norm 冲突合并；
+// 2. 同大类、同豆瓣 ID 的合并；
+// 3. 同大类、同 norm、年份相同/缺少年份/相差 1 年的合并。
+func (s *Store) Dedup(ctx context.Context) (renormed, merged int, err error) {
+	// 第一步：重算所有 norm 发生变化的条目
+	type row struct {
+		id         int64
+		title      string
+		oldNorm    string
+		cat        string
+		year       int
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT id, title, norm, cat, year FROM titles`)
+	if err != nil {
+		return 0, 0, err
+	}
+	var toFix []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.id, &r.title, &r.oldNorm, &r.cat, &r.year) == nil {
+			if nn := norm.Title(r.title); nn != "" && nn != r.oldNorm {
+				toFix = append(toFix, r)
+			}
+		}
+	}
+	rows.Close()
+	for _, r := range toFix {
+		nn := norm.Title(r.title)
+		s.mu.Lock()
+		tx, terr := s.Pool.Begin(ctx)
+		if terr != nil {
+			s.mu.Unlock()
+			return renormed, merged, terr
+		}
+		key := MergeKey(nn, r.cat, r.year)
+		keep, qerr := findID(ctx, tx, `SELECT id FROM titles WHERE merge_key=$1 AND id<>$2
+UNION ALL SELECT title_id FROM title_alias WHERE merge_key=$1 AND title_id<>$2 LIMIT 1`, key, r.id)
+		if qerr != nil {
+			_ = tx.Rollback(ctx)
+			s.mu.Unlock()
+			return renormed, merged, qerr
+		}
+		if keep > 0 {
+			if merr := mergeInto(ctx, tx, r.id, keep); merr != nil {
+				_ = tx.Rollback(ctx)
+				s.mu.Unlock()
+				return renormed, merged, merr
+			}
+			merged++
+		} else {
+			_, _ = tx.Exec(ctx, `DELETE FROM title_alias WHERE merge_key=$1`, key)
+			if _, uerr := tx.Exec(ctx, `UPDATE titles SET norm=$2, merge_key=$3 WHERE id=$1`, r.id, nn, key); uerr != nil {
+				_ = tx.Rollback(ctx)
+				s.mu.Unlock()
+				return renormed, merged, uerr
+			}
+			renormed++
+		}
+		if cerr := tx.Commit(ctx); cerr != nil {
+			s.mu.Unlock()
+			return renormed, merged, cerr
+		}
+		s.mu.Unlock()
+	}
+
+	// 第二步：同大类 + 同豆瓣 ID 合并
+	type dupPair struct {
+		dup, keep int64
+	}
+	drows, err := s.Pool.Query(ctx, `
+WITH ranked AS (
+  SELECT id, cat, douban_id,
+    first_value(id) OVER (PARTITION BY cat, douban_id ORDER BY score DESC, source_count DESC, (poster <> '') DESC, id ASC) AS keep_id
+  FROM titles WHERE douban_id > 0
+)
+SELECT id, keep_id FROM ranked WHERE id <> keep_id`)
+	if err != nil {
+		return renormed, merged, err
+	}
+	var pairs []dupPair
+	for drows.Next() {
+		var p dupPair
+		if drows.Scan(&p.dup, &p.keep) == nil {
+			pairs = append(pairs, p)
+		}
+	}
+	drows.Close()
+	for _, p := range pairs {
+		if m, merr := s.mergePair(ctx, p.dup, p.keep); merr == nil && m {
+			merged++
+		}
+	}
+
+	// 第三步：同大类 + 同 norm，年份相同 / 其一为 0 / 相差不超过 1 年的合并
+	type cand struct {
+		id   int64
+		year int
+	}
+	grows, err := s.Pool.Query(ctx, `
+SELECT cat, norm, id, year FROM titles
+WHERE (cat, norm) IN (SELECT cat, norm FROM titles GROUP BY cat, norm HAVING count(*) > 1)
+ORDER BY cat, norm, (douban_id > 0) DESC, score DESC, source_count DESC, (poster <> '') DESC, id ASC`)
+	if err != nil {
+		return renormed, merged, err
+	}
+	type gk struct{ cat, norm string }
+	groups := map[gk][]cand{}
+	for grows.Next() {
+		var k gk
+		var c cand
+		if grows.Scan(&k.cat, &k.norm, &c.id, &c.year) == nil {
+			groups[k] = append(groups[k], c)
+		}
+	}
+	grows.Close()
+	for _, list := range groups {
+		var kept []cand
+		for _, c := range list {
+			target := int64(0)
+			for _, k := range kept {
+				if k.year == 0 || c.year == 0 || k.year == c.year || k.year-c.year == 1 || c.year-k.year == 1 {
+					target = k.id
+					break
+				}
+			}
+			if target > 0 {
+				if m, merr := s.mergePair(ctx, c.id, target); merr == nil && m {
+					merged++
+				}
+			} else {
+				kept = append(kept, c)
+			}
+		}
+	}
+	return renormed, merged, nil
+}
+
+func (s *Store) mergePair(ctx context.Context, dup, keep int64) (bool, error) {
+	if dup == keep {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var ok int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM titles WHERE id IN ($1, $2)`, dup, keep).Scan(&ok); err != nil || ok != 2 {
+		return false, err
+	}
+	if err := mergeInto(ctx, tx, dup, keep); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }

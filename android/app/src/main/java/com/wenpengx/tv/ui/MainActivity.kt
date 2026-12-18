@@ -36,7 +36,7 @@ class MainActivity : BaseActivity() {
     private val allTabs = listOf(
         Tab("movie", "电影"), Tab("tv", "电视剧"), Tab("variety", "综艺"), Tab("anime", "动漫"),
         Tab("short", "短剧"), Tab("doc", "纪录片"), Tab("sports", "体育"), Tab("adult", "18+"),
-        Tab("other", "其他"), Tab("live", "直播"),
+        Tab("live", "直播"),
     )
     private var tabs: List<Tab> = emptyList()
     private val mineIndex get() = tabs.size // 「我的」排在分类后面

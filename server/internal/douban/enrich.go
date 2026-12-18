@@ -1,6 +1,7 @@
 package douban
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -147,15 +149,154 @@ func (e *Enricher) one(ctx context.Context, t todo) error {
 		if err != nil {
 			return err
 		}
+		if score == 0 {
+			score = fallbackScore(ctx, t)
+		}
 		_, err = e.Store.SetDouban(ctx, t.id, t.doubanID, score)
 		return err
 	}
 	did, score, err := search(ctx, t)
 	if err != nil {
+		// 豆瓣被限流时先不跳过，等冷却；非限流错误也尝试备用平台
+		if errors.Is(err, errLimited) {
+			return err
+		}
+		if fb := fallbackScore(ctx, t); fb > 0 {
+			_, err = e.Store.SetDouban(ctx, t.id, 0, fb)
+			return err
+		}
 		return err
+	}
+	if score == 0 {
+		score = fallbackScore(ctx, t)
 	}
 	_, err = e.Store.SetDouban(ctx, t.id, did, score)
 	return err
+}
+
+// fallbackScore 在豆瓣查不到或暂无评分时，按顺序从其他平台找评分：
+// 猫眼（院线/国产影视）→ Bangumi（动漫/日韩亚洲剧影）→ TVMaze（欧美剧集）。
+func fallbackScore(ctx context.Context, t todo) float64 {
+	if t.cat == norm.CatAnime {
+		if s := searchBangumi(ctx, t); s > 0 {
+			return s
+		}
+		if s := searchMaoyan(ctx, t); s > 0 {
+			return s
+		}
+		return searchTVMaze(ctx, t)
+	}
+	if s := searchMaoyan(ctx, t); s > 0 {
+		return s
+	}
+	if s := searchBangumi(ctx, t); s > 0 {
+		return s
+	}
+	if t.cat == norm.CatTV || t.cat == norm.CatDoc || t.cat == norm.CatVariety {
+		return searchTVMaze(ctx, t)
+	}
+	return 0
+}
+
+func matchSimple(normName string, year int, name, dateStr string, score float64) bool {
+	if score <= 0 || score >= 10 {
+		return false
+	}
+	if norm.Title(name) != normName {
+		return false
+	}
+	if year == 0 {
+		return true
+	}
+	y := norm.Year(dateStr)
+	return y == 0 || abs(y-year) <= 1
+}
+
+// searchMaoyan 从猫眼查评分（无需密钥）。
+func searchMaoyan(ctx context.Context, t todo) float64 {
+	var body struct {
+		Movies struct {
+			List []struct {
+				NM string  `json:"nm"`
+				RT string  `json:"rt"`
+				SC float64 `json:"sc"`
+			} `json:"list"`
+		} `json:"movies"`
+	}
+	u := "https://m.maoyan.com/apollo/ajax/search?kw=" + url.QueryEscape(t.title) + "&cityId=1&stype=-1"
+	if err := call(ctx, u, "https://m.maoyan.com/", &body); err != nil {
+		return 0
+	}
+	for _, it := range body.Movies.List {
+		if matchSimple(t.normName, t.year, it.NM, it.RT, it.SC) {
+			return it.SC
+		}
+	}
+	return 0
+}
+
+// searchBangumi 从 Bangumi 番组计划查评分（动漫、日剧、电影覆盖很好，无需密钥）。
+func searchBangumi(ctx context.Context, t todo) float64 {
+	payload, _ := json.Marshal(map[string]any{"keyword": t.title})
+	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, http.MethodPost, "https://api.bgm.tv/v0/search/subjects?limit=5", bytes.NewReader(payload))
+	if err != nil {
+		return 0
+	}
+	req.Header.Set("User-Agent", "projector-tv/0.5 (https://github.com/wenpengx/projector-tv)")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := fetch.Client.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0
+	}
+	var body struct {
+		Data []struct {
+			Name   string `json:"name"`
+			NameCN string `json:"name_cn"`
+			Date   string `json:"date"`
+			Rating struct {
+				Score float64 `json:"score"`
+			} `json:"rating"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&body) != nil {
+		return 0
+	}
+	for _, it := range body.Data {
+		if matchSimple(t.normName, t.year, it.NameCN, it.Date, it.Rating.Score) ||
+			matchSimple(t.normName, t.year, it.Name, it.Date, it.Rating.Score) {
+			return it.Rating.Score
+		}
+	}
+	return 0
+}
+
+// searchTVMaze 从 TVMaze 查剧集评分（欧美剧覆盖很好，无需密钥）。
+func searchTVMaze(ctx context.Context, t todo) float64 {
+	var body []struct {
+		Show struct {
+			Name      string `json:"name"`
+			Premiered string `json:"premiered"`
+			Rating    struct {
+				Average float64 `json:"average"`
+			} `json:"rating"`
+		} `json:"show"`
+	}
+	u := "https://api.tvmaze.com/search/shows?q=" + url.QueryEscape(strings.TrimSpace(t.title))
+	if err := call(ctx, u, "https://api.tvmaze.com/", &body); err != nil {
+		return 0
+	}
+	for _, it := range body {
+		if matchSimple(t.normName, t.year, it.Show.Name, it.Show.Premiered, it.Show.Rating.Average) {
+			return it.Show.Rating.Average
+		}
+	}
+	return 0
 }
 
 func call(ctx context.Context, u, referer string, out any) error {
@@ -186,16 +327,22 @@ type rating struct {
 }
 
 func subjectScore(ctx context.Context, id int64) (float64, error) {
-	var body struct {
-		Rating *rating `json:"rating"`
+	var lastErr error
+	for _, h := range hosts {
+		var body struct {
+			Rating *rating `json:"rating"`
+		}
+		err := call(ctx, fmt.Sprintf("%s/rexxar/api/v2/movie/%d", h, id), "https://m.douban.com/", &body)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if body.Rating == nil {
+			return 0, nil
+		}
+		return body.Rating.Value, nil
 	}
-	if err := call(ctx, fmt.Sprintf("https://m.douban.com/rexxar/api/v2/movie/%d", id), "https://m.douban.com/", &body); err != nil {
-		return 0, err
-	}
-	if body.Rating == nil {
-		return 0, nil
-	}
-	return body.Rating.Value, nil
+	return 0, lastErr
 }
 
 type hit struct {
@@ -211,19 +358,25 @@ type hit struct {
 
 // search 按片名搜，只认"归一化后同名 + 类型对得上 + 年份差不超过 1"的结果。
 func search(ctx context.Context, t todo) (int64, float64, error) {
-	var body struct {
-		Banned string `json:"banned"`
-		Items  []hit  `json:"items"`
+	var lastErr error
+	for _, h := range hosts {
+		var body struct {
+			Banned string `json:"banned"`
+			Items  []hit  `json:"items"`
+		}
+		u := h + "/rexxar/api/v2/search/movie?count=10&q=" + url.QueryEscape(t.title)
+		if err := call(ctx, u, "https://m.douban.com/search/", &body); err != nil {
+			lastErr = err
+			continue
+		}
+		if body.Banned != "" {
+			lastErr = fmt.Errorf("%w（%s）", errLimited, body.Banned)
+			continue
+		}
+		id, score := match(t.normName, t.cat, t.year, body.Items)
+		return id, score, nil
 	}
-	u := "https://m.douban.com/rexxar/api/v2/search/movie?count=10&q=" + url.QueryEscape(t.title)
-	if err := call(ctx, u, "https://m.douban.com/search/", &body); err != nil {
-		return 0, 0, err
-	}
-	if body.Banned != "" {
-		return 0, 0, fmt.Errorf("%w（%s）", errLimited, body.Banned)
-	}
-	id, score := match(t.normName, t.cat, t.year, body.Items)
-	return id, score, nil
+	return 0, 0, lastErr
 }
 
 // match 从搜索结果里挑出同一部片；挑不出返回 0。

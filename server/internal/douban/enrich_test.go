@@ -36,3 +36,16 @@ func TestMatch(t *testing.T) {
 		t.Errorf("年份对不上不应匹配：%d", id)
 	}
 }
+
+func TestMatchSimple(t *testing.T) {
+	n := norm.Title("流浪地球")
+	if !matchSimple(n, 2019, "流浪地球", "2019-02-05", 9.2) {
+		t.Error("exact match should succeed")
+	}
+	if matchSimple(n, 2019, "流浪地球2", "2023-01-22", 9.3) {
+		t.Error("different title should not match")
+	}
+	if matchSimple(n, 2019, "流浪地球", "2025-01-01", 8.0) {
+		t.Error("year diff > 1 should not match")
+	}
+}

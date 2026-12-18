@@ -65,6 +65,19 @@ func FromVodSite(sourceID int, adultSite bool, v cms.Vod) (Entry, bool) {
 	if adultSite {
 		cat = norm.CatAdult
 		genre = norm.AdultGenre(v.TypeName)
+	} else if cat == norm.CatOther && !isTrailer(v.TypeName) {
+		// 站点没标清楚是电影还是剧的，按集数归类：多集放电视剧，单集放电影
+		eps := 0
+		for _, g := range groups {
+			if len(g.Eps) > eps {
+				eps = len(g.Eps)
+			}
+		}
+		if eps >= 2 {
+			cat = norm.CatTV
+		} else {
+			cat = norm.CatMovie
+		}
 	}
 	// 很多站的 vod_score 是随机整数（大量 10/9/8 分），只信豆瓣分
 	score := norm.Score(v.DoubanScore)
@@ -85,6 +98,10 @@ func FromVodSite(sourceID int, adultSite bool, v cms.Vod) (Entry, bool) {
 		e.Poster = ""
 	}
 	return e, true
+}
+
+func isTrailer(typeName string) bool {
+	return strings.Contains(typeName, "预告") || strings.Contains(typeName, "花絮") || strings.Contains(typeName, "解说")
 }
 
 func trimList(s string) string {
@@ -190,6 +207,13 @@ func saveOne(ctx context.Context, tx pgx.Tx, e Entry) error {
 		// 先前只有清单导入、不知道年份的同名片，补上年份后合并
 		if id, err = findID(ctx, tx, `UPDATE titles SET merge_key=$1, year=$2 WHERE merge_key=$3 RETURNING id`, key, e.Year, MergeKey(n, e.Cat, 0)); err != nil {
 			return err
+		}
+		// 跨年上映（如 2023 vs 2024）的同名同大类片合并到同一条，避免重复
+		if id == 0 {
+			if id, err = findID(ctx, tx, `SELECT id FROM titles WHERE norm=$1 AND cat=$2 AND year BETWEEN $3 - 1 AND $3 + 1
+ORDER BY (year = $3) DESC, source_count DESC, updated_at DESC LIMIT 1`, n, e.Cat, e.Year); err != nil {
+				return err
+			}
 		}
 	}
 	if id == 0 && e.Year == 0 {

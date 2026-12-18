@@ -53,7 +53,7 @@ func env(k, def string) string {
 func main() {
 	log.SetFlags(log.LstdFlags)
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats|pair|regenre|recat")
+		fmt.Fprintln(os.Stderr, "用法: tv-server serve|import 文件...|refresh|live|report|stats|pair|regenre|recat|dedup")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -101,9 +101,20 @@ func main() {
 	case "stats":
 		stats(ctx, pool)
 	case "recat":
-		// 大类和合并键对不上的（早先直接改过大类的），以及电视剧里混进来的短剧：改到正确大类，重复的合并
-		rows, err := pool.Query(ctx, `SELECT id, CASE WHEN cat='tv' AND genre ~ '(爽|漫剧|AI漫|反转|逆袭|霸总|战神|赘婿)' THEN 'short' ELSE cat END
-FROM titles WHERE cat <> split_part(merge_key, '|', 2) OR (cat='tv' AND genre ~ '(爽|漫剧|AI漫|反转|逆袭|霸总|战神|赘婿)')`)
+		// 1. 成人专用站来源的影片归入 adult；
+		// 2. 「其他」里的影片重新按规则分类，仍归不进去的按集数分：多集放电视剧，单集放电影；
+		// 3. 大类和合并键对不上的、电视剧里混进来的短剧一并整理；
+		// 4. 最后执行一遍去重。
+		rows, err := pool.Query(ctx, `
+SELECT t.id, t.cat, t.genre, t.title, t.episodes,
+       (EXISTS (SELECT 1 FROM title_sources ts JOIN sources s ON s.id = ts.source_id WHERE ts.title_id = t.id AND s.adult)
+        AND NOT EXISTS (SELECT 1 FROM title_sources ts JOIN sources s ON s.id = ts.source_id WHERE ts.title_id = t.id AND NOT s.adult)) AS only_adult,
+       (t.cat <> split_part(t.merge_key, '|', 2)) AS key_mismatch
+FROM titles t
+WHERE t.cat = 'other'
+   OR t.cat <> split_part(t.merge_key, '|', 2)
+   OR (t.cat = 'tv' AND t.genre ~ '(爽|漫剧|AI漫|反转|逆袭|霸总|战神|赘婿)')
+   OR (t.cat <> 'adult' AND EXISTS (SELECT 1 FROM title_sources ts JOIN sources s ON s.id = ts.source_id WHERE ts.title_id = t.id AND s.adult))`)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -113,9 +124,33 @@ FROM titles WHERE cat <> split_part(merge_key, '|', 2) OR (cat='tv' AND genre ~ 
 		}
 		var jobs []job
 		for rows.Next() {
-			var j job
-			if rows.Scan(&j.id, &j.cat) == nil {
-				jobs = append(jobs, j)
+			var id int64
+			var cat, genre, title string
+			var eps int
+			var onlyAdult, keyMismatch bool
+			if rows.Scan(&id, &cat, &genre, &title, &eps, &onlyAdult, &keyMismatch) != nil {
+				continue
+			}
+			target := cat
+			switch {
+			case onlyAdult || norm.IsAdultType(genre):
+				target = norm.CatAdult
+			case cat == norm.CatOther:
+				nc, _ := norm.Category(genre, title)
+				if nc != norm.CatOther {
+					target = nc
+				} else if eps >= 2 {
+					target = norm.CatTV
+				} else {
+					target = norm.CatMovie
+				}
+			case cat == norm.CatTV:
+				if nc, _ := norm.Category(genre, title); nc == norm.CatShort {
+					target = norm.CatShort
+				}
+			}
+			if target != cat || keyMismatch {
+				jobs = append(jobs, job{id, target})
 			}
 		}
 		rows.Close()
@@ -133,6 +168,17 @@ FROM titles WHERE cat <> split_part(merge_key, '|', 2) OR (cat='tv' AND genre ~ 
 			}
 		}
 		fmt.Printf("改大类：%d 部改好，%d 部是重复的已合并\n", moved, merged)
+		renormed, dmerged, err := store.Dedup(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("去重：重算片名 %d 部，合并重复 %d 部\n", renormed, dmerged)
+	case "dedup":
+		renormed, dmerged, err := store.Dedup(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("去重：重算片名 %d 部，合并重复 %d 部\n", renormed, dmerged)
 	case "regenre":
 		// 按新规则统一已入库影片的小类型名
 		rows, err := pool.Query(ctx, `SELECT DISTINCT cat, genre FROM titles WHERE genre <> ''`)
