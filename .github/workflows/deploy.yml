@@ -1,0 +1,122 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_server:
+        description: '构建并升级服务端'
+        type: boolean
+        default: true
+      deploy_app:
+        description: '构建并发布投影 App 更新'
+        type: boolean
+        default: true
+      run_recat:
+        description: '升级服务端后整理分类并去重 (recat)'
+        type: boolean
+        default: false
+      run_scan:
+        description: '升级服务端后立即扫描新增渠道 (scan)'
+        type: boolean
+        default: false
+      notes:
+        description: 'App 更新说明（留空则用最近一次提交说明）'
+        type: string
+        default: ''
+
+jobs:
+  deploy-server:
+    if: inputs.deploy_server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Build server
+        working-directory: server
+        run: |
+          go vet ./...
+          mkdir -p bin/server
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o bin/server/tv-server ./cmd/tv-server
+          cp deploy/*.sh deploy/projector-tv.service bin/server/
+          chmod +x bin/server/*.sh bin/server/tv-server
+      - name: Upload and install server
+        env:
+          SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          RUN_RECAT: ${{ inputs.run_recat }}
+          RUN_SCAN: ${{ inputs.run_scan }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+          SSH="sshpass -e ssh -o StrictHostKeyChecking=no -o ConnectTimeout=15 ${DEPLOY_USER}@${DEPLOY_HOST}"
+          SCP="sshpass -e scp -o StrictHostKeyChecking=no -o ConnectTimeout=15"
+          $SSH 'rm -rf ~/deploy-server && mkdir -p ~/deploy-server'
+          $SCP -r server/bin/server/* "${DEPLOY_USER}@${DEPLOY_HOST}:~/deploy-server/"
+          $SSH bash -s -- "$RUN_RECAT" "$RUN_SCAN" <<'EOF'
+          set -e
+          run_recat=$1
+          run_scan=$2
+          cd ~/deploy-server
+          sudo -n bash install.sh
+          rm -rf ~/deploy-server
+          if [ "$run_recat" = "true" ]; then
+            sudo -n /opt/projector-tv/tv.sh recat
+          fi
+          if [ "$run_scan" = "true" ]; then
+            sudo -n /opt/projector-tv/tv.sh scan
+          fi
+          EOF
+
+  deploy-app:
+    if: inputs.deploy_app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Build Android APK
+        working-directory: android
+        env:
+          TV_SERVER_URL: ${{ secrets.TV_SERVER_URL }}
+          TV_SERVER_PIN: ${{ secrets.TV_SERVER_PIN }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          gradle --no-daemon --console=plain lintRelease assembleRelease \
+            "-PtvServerUrl=${TV_SERVER_URL}" "-PtvServerPin=${TV_SERVER_PIN}"
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/app.apk
+          code=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
+          name=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          sha=$(sha256sum out/app.apk | cut -d' ' -f1)
+          size=$(stat -c %s out/app.apk)
+          notes="${NOTES}"
+          if [ -z "$notes" ]; then
+            notes=$(git log -1 --pretty=%s)
+          fi
+          python3 -c 'import json,sys; print(json.dumps({"versionCode":int(sys.argv[1]),"versionName":sys.argv[2],"notes":sys.argv[3],"sha256":sys.argv[4],"size":int(sys.argv[5])},ensure_ascii=False))' \
+            "$code" "$name" "$notes" "$sha" "$size" > out/latest.json
+          cat out/latest.json
+      - name: Upload and publish APK
+        env:
+          SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+          SSH="sshpass -e ssh -o StrictHostKeyChecking=no -o ConnectTimeout=15 ${DEPLOY_USER}@${DEPLOY_HOST}"
+          SCP="sshpass -e scp -o StrictHostKeyChecking=no -o ConnectTimeout=15"
+          $SSH 'rm -rf ~/deploy-app && mkdir -p ~/deploy-app'
+          $SCP android/out/app.apk android/out/latest.json "${DEPLOY_USER}@${DEPLOY_HOST}:~/deploy-app/"
+          $SSH "bash -s" <<'EOF'
+          set -e
+          sudo -n /opt/projector-tv/publish-apk.sh ~/deploy-app
+          rm -rf ~/deploy-app
+          EOF
